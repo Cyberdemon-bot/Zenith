@@ -33,7 +33,7 @@ namespace Zenith {
             m_Targets.clear();
 
             const auto& sign = m_Ast.nodes[decl.data.func_decl.sign];
-            m_CurrentFunc = { .ret_type = func.ret_type, .has_ret = false };
+            m_CurrentFunc = { .ret_type = func.ret_type, .reachable = true };
             PushScope();
 
             uint32_t params_cnt = ListCount(sign.data.func_sign.params);
@@ -62,7 +62,7 @@ namespace Zenith {
 
             if (m_CurrentFunc.ret_type != CTType::Unit() &&
                 m_CurrentFunc.ret_type != CTType::Error() &&
-                !m_CurrentFunc.has_ret)
+                m_CurrentFunc.reachable)
             {
                 AddError(sign.data.func_sign.name, { DiagType::MissingReturn, func.name });
                 SetNodeType(func.decl_node, CTType::Error());
@@ -331,7 +331,12 @@ namespace Zenith {
             CheckStmt(ListItem(node, i));
 
         bool has_break = false;
-        if (push_target) has_break = PopTarget().has_break;
+        if (push_target)
+        {
+            auto target = PopTarget();
+            has_break = target.has_break;
+            if (target.has_reachable_break) m_CurrentFunc.reachable = true;
+        }
         PopScope();
 
         if (push_target && !has_break)
@@ -376,12 +381,24 @@ namespace Zenith {
                 .is_loop = false, .has_break = false
             });
 
-        CTType then_type = ValidateExpr(ie.then_branch, res_type);
-        CTType else_type = has_else ? ValidateExpr(ie.else_branch, res_type) : CTType::Unit();
+        bool entry_reachable = m_CurrentFunc.reachable;
 
-        if (!label.empty()) PopTarget();
+        CTType then_type = ValidateExpr(ie.then_branch, res_type); 
+        bool then_reachable = m_CurrentFunc.reachable;
+
+        bool else_reachable = entry_reachable;
+        CTType else_type = CTType::Unit();
+        if (has_else)
+        {
+            m_CurrentFunc.reachable = entry_reachable;
+            else_type = ValidateExpr(ie.else_branch, res_type);
+            else_reachable = m_CurrentFunc.reachable;
+        }
+
+        bool broke = !label.empty() ? PopTarget().has_reachable_break : false;
+        m_CurrentFunc.reachable = then_reachable || else_reachable || broke;
+
         if (then_type == CTType::Error() || else_type == CTType::Error()) return SetNodeType(node, CTType::Error());
-
         return SetNodeType(node, res_type);
     }
 
@@ -405,8 +422,12 @@ namespace Zenith {
             .has_break = false
         });
 
+        bool entry_reachable = m_CurrentFunc.reachable;
         CheckBlock(fe.body, CTType::Unit(), "", false);
-        bool has_break = PopTarget().has_break;
+        auto target = PopTarget();
+        bool has_break = target.has_break;
+        m_CurrentFunc.reachable = entry_reachable && (has_cond || target.has_reachable_break);
+
 
         if (!has_cond && !has_break)
         {
@@ -519,7 +540,6 @@ namespace Zenith {
             }
             case NodeType::ReturnStmt:
             {
-                m_CurrentFunc.has_ret = true;
                 uint32_t expr = n.data.child;
                 bool has_err = false;
                 if (expr != ERROR_NODE)
@@ -531,6 +551,7 @@ namespace Zenith {
                     AddError(node, { DiagType::ReturnTypeMismatch, {}, m_CurrentFunc.ret_type, CTType::Unit() });
                     has_err = true;
                 }
+                m_CurrentFunc.reachable = false;
                 SetNodeType(node, has_err ? CTType::Error() : CTType::Unit());
                 break;
             }
@@ -552,12 +573,12 @@ namespace Zenith {
                     break;
                 }
 
-                target->has_break = true;
                 bool has_err = false;
+                target->has_break = true;
+                if (m_CurrentFunc.reachable) target->has_reachable_break = true;
+
                 if (value != ERROR_NODE)
-                {
                     has_err = (ValidateExpr(value, target->expected, DiagType::BreakTypeMismatch) == CTType::Error());
-                }
                 else if (target->expected.IsVar())
                 {
                     m_Solver.Emit({
@@ -572,6 +593,7 @@ namespace Zenith {
                     AddError(node, { DiagType::BreakTypeMismatch, {}, target->expected, CTType::Unit() });
                     has_err = true;
                 }
+                m_CurrentFunc.reachable = false;
                 SetNodeType(node, has_err ? CTType::Error() : CTType::Unit());
                 break;
             }
@@ -588,6 +610,7 @@ namespace Zenith {
                     SetNodeType(node, CTType::Error());
                     break;
                 }
+                m_CurrentFunc.reachable = false;
                 SetNodeType(node, CTType::Unit());
                 break;
             }

@@ -27,7 +27,7 @@ namespace Zenith {
     struct FuncContext
     {
         CTType ret_type = CTType::Unit();
-        bool has_ret = false;
+        bool reachable = true;
     };
 
     struct ControlTarget
@@ -36,6 +36,7 @@ namespace Zenith {
         CTType expected;
         bool is_loop = false;
         bool has_break = false;
+        bool has_reachable_break = false;
     };
 
     struct TypedAstView

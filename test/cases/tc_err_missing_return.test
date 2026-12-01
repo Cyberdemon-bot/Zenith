@@ -1,0 +1,88 @@
+// === INPUT: SOURCE ===
+func empty_fn() -> i64 {}
+
+func if_no_else(c: bool) -> i64 {
+    if c { return 1; }
+}
+
+func else_if_no_else(a: bool, b: bool) -> i64 {
+    if a { return 1; }
+    else if b { return 2; }
+}
+
+func for_cond(c: bool) -> i64 {
+    for c { return 1; }
+}
+
+func for_with_break(c: bool) -> i64 {
+    for {
+        if c { break; }
+        return 1;
+    }
+}
+
+func for_break_outer(c: bool) -> i64 {
+    'outer: for {
+        for {
+            if c { break 'outer; }
+        }
+    }
+}
+
+func labeled_if_break(c: bool) -> i64 {
+    'lbl: if c {
+        break 'lbl;
+    } else {
+        return 1;
+    }
+}
+
+func break_value_breaks_outer(c: bool) -> i64 {
+    'outer: for {
+        let x: i64 = 'inner: {
+            break 'inner 'val: {
+                if c { break 'outer; }
+                break 'val 1;
+            };
+        };
+        return x;
+    }
+}
+
+func if_else_all(a: bool, b: bool) -> i64 {
+    if a { return 1; }
+    else if b { return 2; }
+    else { return 3; }
+}
+
+func for_inf_continue(c: bool) -> i64 {
+    for {
+        if c { continue; }
+        else { return 1; }
+    }
+}
+
+func dead_break_in_for() -> i64 {
+    for {
+        return 1;
+        break;
+    }
+}
+
+func dead_break_in_block() -> i64 {
+    'b: {
+        return 1;
+        break 'b;
+    }
+}
+
+func main() {}
+// === EXPECTED ERRORS ===
+1:6 Function 'empty_fn' must return a value
+3:6 Function 'if_no_else' must return a value
+7:6 Function 'else_if_no_else' must return a value
+12:6 Function 'for_cond' must return a value
+16:6 Function 'for_with_break' must return a value
+23:6 Function 'for_break_outer' must return a value
+31:6 Function 'labeled_if_break' must return a value
+39:6 Function 'break_value_breaks_outer' must return a value
