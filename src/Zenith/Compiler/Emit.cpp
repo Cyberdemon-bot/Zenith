@@ -118,10 +118,10 @@ namespace Zenith {
         CompileBlock(decl.body, 0, "", false);
         if (m_Func.failed) return;
 
-        // safe guard for unit ret_type
-        m_Builder.CommitInstruction(
-            Instruction::Make<Format::iABC>(
-                Opcode::Return, uint8_t(0), uint8_t(0), uint8_t(0)));
+        if (func.ret_type == CTType::Unit())
+            m_Builder.CommitInstruction(
+                Instruction::Make<Format::iABC>(
+                    Opcode::Return, uint8_t(0), uint8_t(0), uint8_t(0)));
 
         PopScope();
         ZN_CORE_ASSERT(m_Context.depth == 0 && m_Scopes.empty(), "Unbalanced scope after function");

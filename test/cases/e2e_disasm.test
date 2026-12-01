@@ -16,20 +16,18 @@ R0 = 42 (I64)
 ; Max Regs: 3
 ; Children: offset=0, count=0
 
-; === Instruction Listing (3) ===
+; === Instruction Listing (2) ===
   [0000] Add.U64       R2, R0, R1
   [0001] Return        R2, 1
-  [0002] Return        R0, 0
 
 ; === Proto #1 Header ===
 ; Params:   0
 ; Max Regs: 3
 ; Children: offset=0, count=0
 
-; === Instruction Listing (6) ===
+; === Instruction Listing (5) ===
   [0000] LoadImm       R1, 20
   [0001] LoadImm       R2, 22
   [0002] Call          R1, Proto#0
   [0003] Mov           R0, R1
   [0004] Return        R0, 1
-  [0005] Return        R0, 0
