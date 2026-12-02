@@ -1036,6 +1036,7 @@ namespace Zenith {
         {
             m_Errors.Push(Diagnostic
             {
+                .args = "",
                 .node = ERROR_NODE,
                 .severity = Severity::Error,
                 .diag = diag,
