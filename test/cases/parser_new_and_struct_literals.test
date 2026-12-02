@@ -16,7 +16,9 @@ func demo() {
     )
     (BlockExpr
       (LetStmt
-        (Identifier "origin")
+        (IdentPattern :mut false
+          (Identifier "origin")
+        )
         (StructInit
           (Identifier "Vec2")
           (FieldInitList
@@ -32,14 +34,18 @@ func demo() {
         )
       )
       (LetStmt
-        (Identifier "empty")
+        (IdentPattern :mut false
+          (Identifier "empty")
+        )
         (StructInit
           (Identifier "Vec2")
           (FieldInitList)
         )
       )
       (LetStmt
-        (Identifier "cell")
+        (IdentPattern :mut false
+          (Identifier "cell")
+        )
         (NewExpr :mut false
           (NamedType "Cell")
           (ArgList
@@ -49,7 +55,9 @@ func demo() {
         )
       )
       (LetStmt
-        (Identifier "handle")
+        (IdentPattern :mut false
+          (Identifier "handle")
+        )
         (NewExpr :mut true
           (NamedType "Vec2")
           (FieldInitList
@@ -65,7 +73,9 @@ func demo() {
         )
       )
       (LetStmt
-        (Identifier "items")
+        (IdentPattern :mut false
+          (Identifier "items")
+        )
         (NewExpr :mut false
           (NamedType "Vec"
             (TypeArgList

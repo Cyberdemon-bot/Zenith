@@ -109,6 +109,11 @@ namespace Zenith {
     {
         if (type_node == ERROR_NODE) return CTType::Error();
         const Node& n = m_Ast.nodes[type_node];
+        if (!IsTypeNode(n.type))
+        {
+            AddError(type_node, { DiagType::UnsupportedFeature, "type annotation" });
+            return SetNodeType(type_node, CTType::Error());
+        }
 
         switch (n.type)
         {
@@ -168,16 +173,16 @@ namespace Zenith {
         for (uint32_t i = 0; i < count; ++i)
         {
             const uint32_t param_idx = ListItem(params_list_node, i);
-            const auto& ti = m_Ast.nodes[param_idx].data.typed_ident;
+            const auto& param = m_Ast.nodes[param_idx].data.param;
 
-            if (ti.type == ERROR_NODE)
+            if (param.type == ERROR_NODE)
             {
                 AddError(param_idx, { DiagType::UnsupportedFeature, "untyped parameters" });
                 SetNodeType(param_idx, CTType::Error());
                 buffer.push_back(CTType::Error());
                 continue;
             }
-            buffer.push_back(ResolveTypeNode(ti.type));
+            buffer.push_back(ResolveTypeNode(param.type));
         }
         return count;
     }

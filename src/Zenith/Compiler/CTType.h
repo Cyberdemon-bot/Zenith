@@ -35,7 +35,11 @@ namespace Zenith {
         static constexpr CTType F64()     { return {Kind::F64, 0}; }
         static constexpr CTType Var(uint32_t id) { return {Kind::Var, id}; }
 
-        constexpr bool IsVar() const noexcept { return kind == Kind::Var; }
+        constexpr bool IsVar() const noexcept      { return kind == Kind::Var; }
+        constexpr bool IsError() const noexcept    { return kind == Kind::Error; }
+        constexpr bool IsUnknown() const noexcept  { return kind == Kind::Unknown; }
+        constexpr bool IsUnit() const noexcept     { return kind == Kind::Unit; }
+        constexpr bool IsConcrete() const noexcept { return kind != Kind::Error && kind != Kind::Unknown && kind != Kind::Var; }
         explicit constexpr operator bool() const noexcept { return kind != Kind::Error && kind != Kind::Unknown; }
         constexpr bool operator==(const CTType& o) const noexcept
         {

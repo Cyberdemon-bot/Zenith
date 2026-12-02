@@ -17,42 +17,42 @@ func demo() {
     )
     (BlockExpr
       (LetStmt
-        (TypedIdentifier :mut false
+        (IdentPattern :mut false
           (Identifier "a")
-          (NamedType "i32")
         )
+        (NamedType "i32")
         (Integer 1)
       )
       (LetStmt
-        (TypedIdentifier :mut false
+        (IdentPattern :mut false
           (Identifier "b")
-          (RefType :mut false
-            (NamedType "String")
-          )
+        )
+        (RefType :mut false
+          (NamedType "String")
         )
         (BorrowExpr :mut false
           (Identifier "s")
         )
       )
       (LetStmt
-        (TypedIdentifier :mut false
+        (IdentPattern :mut false
           (Identifier "c")
-          (RefType :mut true
-            (NamedType "String")
-          )
+        )
+        (RefType :mut true
+          (NamedType "String")
         )
         (BorrowExpr :mut true
           (Identifier "s")
         )
       )
       (LetStmt
-        (TypedIdentifier :mut false
+        (IdentPattern :mut false
           (Identifier "d")
-          (TupleType
-            (NamedType "i32")
-            (RefType :mut false
-              (NamedType "Vec2")
-            )
+        )
+        (TupleType
+          (NamedType "i32")
+          (RefType :mut false
+            (NamedType "Vec2")
           )
         )
         (Tuple
@@ -63,14 +63,14 @@ func demo() {
         )
       )
       (LetStmt
-        (TypedIdentifier :mut false
+        (IdentPattern :mut false
           (Identifier "e")
-          (NamedType "Vec"
-            (TypeArgList
-              (NamedType "Vec"
-                (TypeArgList
-                  (NamedType "i32")
-                )
+        )
+        (NamedType "Vec"
+          (TypeArgList
+            (NamedType "Vec"
+              (TypeArgList
+                (NamedType "i32")
               )
             )
           )
@@ -78,10 +78,10 @@ func demo() {
         (Identifier "grid")
       )
       (LetStmt
-        (TypedIdentifier :mut false
+        (IdentPattern :mut false
           (Identifier "f")
-          (TupleType)
         )
+        (TupleType)
         (Tuple)
       )
     )

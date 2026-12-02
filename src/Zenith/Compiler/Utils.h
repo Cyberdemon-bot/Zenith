@@ -202,14 +202,14 @@ namespace Zenith {
 
         constexpr bool ListCount(const AstView& ast, uint32_t list_node, uint32_t& out) noexcept
         {
-            if (list_node >= ast.nodes.size()) return false;
+            if (list_node >= ast.nodes.size() || !IsListNode(ast.nodes[list_node].type)) return false;
             out = ast.nodes[list_node].data.list.count;
             return true;
         }
 
         constexpr bool ListItem(const AstView& ast, uint32_t list_node, uint32_t i, uint32_t& out) noexcept
         {
-            if (list_node >= ast.nodes.size()) return false;
+            if (list_node >= ast.nodes.size() || !IsListNode(ast.nodes[list_node].type)) return false;
             size_t idx = static_cast<size_t>(ast.nodes[list_node].data.list.start) + i;
             if (idx >= ast.extra.size()) return false;
             out = ast.extra[idx];

@@ -12,7 +12,9 @@ func demo() {
     )
     (BlockExpr
       (LetStmt
-        (Identifier "m")
+        (IdentPattern :mut false
+          (Identifier "m")
+        )
         (ParenExpr
           (NewExpr :mut false
             (NamedType "Map"

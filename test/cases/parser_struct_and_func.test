@@ -21,11 +21,11 @@ func scaled(v: &Vec2, factor: i32) -> (i32, i32) {
   (StructDecl
     (Identifier "Vec2")
     (ArgList
-      (TypedIdentifier :mut false
+      (FieldDecl
         (Identifier "x")
         (NamedType "i32")
       )
-      (TypedIdentifier :mut false
+      (FieldDecl
         (Identifier "y")
         (NamedType "i32")
       )
@@ -42,13 +42,13 @@ func scaled(v: &Vec2, factor: i32) -> (i32, i32) {
     (FuncSign
       (Identifier "scaled")
       (ArgList
-        (TypedIdentifier :mut false
+        (Param
           (Identifier "v")
           (RefType :mut false
             (NamedType "Vec2")
           )
         )
-        (TypedIdentifier :mut false
+        (Param
           (Identifier "factor")
           (NamedType "i32")
         )

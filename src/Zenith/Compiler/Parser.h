@@ -24,6 +24,12 @@ namespace Zenith {
         uint32_t count;
     };
 
+    enum class EmptyParenMode : uint8_t
+    {
+        AllowEmptyTuple,
+        DisallowEmpty,
+    };
+
     struct StructLitScope
     {
         bool& flag;
@@ -35,6 +41,7 @@ namespace Zenith {
     enum class PrecedenceType : uint8_t 
     {
         P_LOWEST = 0,
+        P_WHERE,
         P_OR,
         P_AND,
         P_EQUALS,
@@ -135,7 +142,9 @@ namespace Zenith {
         uint32_t ParseContinueStmt();
         uint32_t ParseAssignStmt(uint32_t lhs);
         uint32_t ParseFuncDecl(uint32_t start, uint8_t isPub = 0);
-        uint32_t ParseTypedIdent(std::string_view missingNameMessage);
+        bool ParseNameType(std::string_view missingNameMsg, uint32_t& outName, uint32_t& outType);
+        uint32_t ParseParam();
+        uint32_t ParseFieldDecl();
         uint32_t ParseStructDecl(uint32_t start, uint8_t isPub = 0);
 
         uint32_t ParsePrefixExpr();
@@ -144,6 +153,9 @@ namespace Zenith {
         uint32_t ParseLabeledExpr();
         uint32_t ParseExpr(PrecedenceType precedence);
 
+        uint32_t ParseWhereExpr(uint32_t left);
+        uint32_t ParseBinding();
+        uint32_t ParsePattern(bool allowMut);
         uint32_t ParseNumericExpr(uint32_t left);
         uint32_t ParseCastExpr(uint32_t left);
         uint32_t ParseFieldAccessExpr(uint32_t left);
@@ -174,6 +186,7 @@ namespace Zenith {
         {
             switch (type) 
             {
+                case TokenType::WHERE:      return PrecedenceType::P_WHERE;
                 case TokenType::OR:         return PrecedenceType::P_OR;
                 case TokenType::AND:        return PrecedenceType::P_AND;
                 case TokenType::EE:         
@@ -192,18 +205,6 @@ namespace Zenith {
                 case TokenType::LPAREN:     return PrecedenceType::P_CALL;
                 case TokenType::LBRACKET:   return PrecedenceType::P_INDEX;
                 default:                    return PrecedenceType::P_LOWEST;
-            }
-        }
-
-        constexpr bool IsBlockLikeStart(TokenType type) noexcept
-        {
-            switch (type)
-            {
-                case TokenType::LBRACE:
-                case TokenType::IF:
-                case TokenType::FOR:
-                case TokenType::LABEL:  return true;
-                default:                return false;
             }
         }
 
@@ -248,6 +249,57 @@ namespace Zenith {
             uint32_t end = CurrToken(); NextToken(); // consume close_type
             auto list = CommitList(marker);
             return PushNode(resType, start, end, { .list = { .start = list.start, .count = list.count } });
+        }
+
+        template <typename Fn>
+        uint32_t ParseTupleOrGroup(
+            NodeType tupleType,
+            Fn parseElem,
+            std::string_view tupleErrMsg,
+            EmptyParenMode emptyMode = EmptyParenMode::AllowEmptyTuple,
+            std::string_view emptyOrSingleErrMsg = {},
+            bool wrapSingleParen = false)
+        {
+            uint32_t open = CurrToken(); NextToken(); // consume '('
+            if (CurrTokenIs(TokenType::RPAREN))
+            {
+                if (emptyMode == EmptyParenMode::DisallowEmpty)
+                    return AddError(emptyOrSingleErrMsg, ERROR_NODE, ErrorScope::Token, DiagType::InvalidSyntax);
+                uint32_t close = CurrToken(); NextToken();
+                return PushNode(tupleType, open, close, { .list = { .start = GetListStart(), .count = 0 } });
+            }
+
+            uint32_t first = parseElem();
+            if (first == ERROR_NODE) return ERROR_NODE;
+
+            if (CurrTokenIs(TokenType::COMMA))
+            {
+                size_t marker = GetScratchMarker();
+                PushScratch(first);
+                while (CurrTokenIs(TokenType::COMMA))
+                {
+                    NextToken(); // consume ','
+                    if (CurrTokenIs(TokenType::RPAREN)) break;
+                    uint32_t elem = parseElem();
+                    if (elem == ERROR_NODE) { RollbackScratch(marker); return ERROR_NODE; }
+                    PushScratch(elem);
+                }
+                if (!CurrTokenIs(TokenType::RPAREN))
+                {
+                    RollbackScratch(marker);
+                    return AddError(tupleErrMsg);
+                }
+                uint32_t close = CurrToken(); NextToken(); // consume ')'
+                auto list = CommitList(marker);
+                return PushNode(tupleType, open, close, { .list = { .start = list.start, .count = list.count } });
+            }
+
+            if (!CurrTokenIs(TokenType::RPAREN))
+                return AddError(wrapSingleParen ? emptyOrSingleErrMsg : tupleErrMsg, first);
+            uint32_t close = CurrToken(); NextToken(); // consume ')'
+            if (wrapSingleParen)
+                return PushNode(NodeType::ParenExpr, open, close, { .child = first });
+            return first;
         }
     };
 }

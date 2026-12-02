@@ -41,10 +41,10 @@ func main() {
         )
       )
       (LetStmt :type i64
-        (TypedIdentifier :mut false :type i64
+        (IdentPattern :mut false :type i64
           (Identifier "v" :type i64)
-          (NamedType "i64" :type i64)
         )
+        (NamedType "i64" :type i64)
         (LabeledExpr :type i64
           (Label "blk")
           (BlockExpr :type i64

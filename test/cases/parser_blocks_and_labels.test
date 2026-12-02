@@ -20,7 +20,9 @@ func demo() {
     )
     (BlockExpr
       (LetStmt
-        (Identifier "v")
+        (IdentPattern :mut false
+          (Identifier "v")
+        )
         (LabeledExpr
           (Label "outer")
           (BlockExpr

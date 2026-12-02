@@ -38,81 +38,91 @@ func main() {
     )
     (BlockExpr :type unit
       (LetStmt :type i8
-        (TypedIdentifier :mut false :type i8
+        (IdentPattern :mut false :type i8
           (Identifier "a" :type i8)
-          (NamedType "i8" :type i8)
         )
+        (NamedType "i8" :type i8)
         (Integer 128 :type <error>)
       )
       (LetStmt :type i8
-        (TypedIdentifier :mut false :type i8
+        (IdentPattern :mut false :type i8
           (Identifier "b" :type i8)
-          (NamedType "i8" :type i8)
         )
+        (NamedType "i8" :type i8)
         (UnaryExpr :op "-" :type <error>
           (Integer 129 :type <error>)
         )
       )
       (LetStmt :type u16
-        (TypedIdentifier :mut false :type u16
+        (IdentPattern :mut false :type u16
           (Identifier "c" :type u16)
-          (NamedType "u16" :type u16)
         )
+        (NamedType "u16" :type u16)
         (Integer 65536 :type <error>)
       )
       (LetStmt :type i8
-        (TypedIdentifier :mut false :type i8
+        (IdentPattern :mut false :type i8
           (Identifier "x" :type i8)
-          (NamedType "i8" :type i8)
         )
+        (NamedType "i8" :type i8)
         (Integer 1 :type i8)
       )
       (LetStmt :type i64
-        (TypedIdentifier :mut false :type i64
+        (IdentPattern :mut false :type i64
           (Identifier "y" :type i64)
-          (NamedType "i64" :type i64)
         )
+        (NamedType "i64" :type i64)
         (Integer 2 :type i64)
       )
       (LetStmt :type <error>
-        (Identifier "mix_add" :type <error>)
+        (IdentPattern :mut false :type <error>
+          (Identifier "mix_add" :type <error>)
+        )
         (BinaryExpr :op "+" :type <error>
           (Identifier "x" :type i8)
           (Identifier "y" :type <error>)
         )
       )
       (LetStmt :type <error>
-        (Identifier "mix_cmp" :type <error>)
+        (IdentPattern :mut false :type <error>
+          (Identifier "mix_cmp" :type <error>)
+        )
         (BinaryExpr :op "<" :type <error>
           (Identifier "y" :type i64)
           (Decimal 1.5 :type <error>)
         )
       )
       (LetStmt :type bool
-        (Identifier "bad_not" :type bool)
+        (IdentPattern :mut false :type bool
+          (Identifier "bad_not" :type bool)
+        )
         (UnaryExpr :op "!" :type bool
           (Integer 123 :type bool)
         )
       )
       (LetStmt :type <error>
-        (Identifier "bad_bool_add" :type <error>)
+        (IdentPattern :mut false :type <error>
+          (Identifier "bad_bool_add" :type <error>)
+        )
         (BinaryExpr :op "+" :type <error>
           (Bool true :type bool)
           (Bool false :type bool)
         )
       )
       (LetStmt :type <error>
-        (Identifier "bad_logic" :type <error>)
+        (IdentPattern :mut false :type <error>
+          (Identifier "bad_logic" :type <error>)
+        )
         (BinaryExpr :op "and" :type <error>
           (Integer 1 :type i64)
           (Integer 2 :type i64)
         )
       )
       (LetStmt :type u8
-        (TypedIdentifier :mut true :type u8
+        (IdentPattern :mut true :type u8
           (Identifier "target" :type u8)
-          (NamedType "u8" :type u8)
         )
+        (NamedType "u8" :type u8)
         (Integer 10 :type u8)
       )
       (AssignStmt :type <error>
@@ -120,10 +130,10 @@ func main() {
         (Decimal 1.5 :type <error>)
       )
       (LetStmt :type bool
-        (TypedIdentifier :mut false :type bool
+        (IdentPattern :mut false :type bool
           (Identifier "bad_let" :type bool)
-          (NamedType "bool" :type bool)
         )
+        (NamedType "bool" :type bool)
         (Integer 10 :type <error>)
       )
     )

@@ -18,7 +18,9 @@ func ok() { return; }
     )
     (BlockExpr
       (LetStmt
-        (Identifier "g")
+        (IdentPattern :mut false
+          (Identifier "g")
+        )
         (Integer 1)
       )
       (ExprStmt

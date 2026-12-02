@@ -1,6 +1,6 @@
 # Zenith Language Semantics
 
-**Last updated:** 2026-11-22
+**Last updated:** 2026-12-01
 
 ---
 
@@ -91,6 +91,7 @@ All binary operators require both operands to have the **exact same type** (no i
 | Category | Storage | Copy semantics | Identity |
 |---|---|---|---|
 | **Value (primitive)** | Register | Deep | No |
+| **Value (tuple)** | Register block (flattened) | Deep | No |
 | **Value (struct)** | Register block / arena | Deep | No |
 | **Value (array wrapper)** | Register (ptr+len) | Shallow (share data) | No |
 | **Reference (class)** | Register (ptr) | Shallow (same object) | Yes |
@@ -115,6 +116,18 @@ All binary operators require both operands to have the **exact same type** (no i
 - Break values in a breakable construct: all-or-none and same type (mixed = compile error).
 - If-else branches: must unify to the same type (or `unit` when `else` is omitted).
 - Return statements: must match the function's return type.
+- **Non-diverging value expressions:** Value-producing expressions (`if`/`else`, `match`, `let` initializers) require every branch to produce a value of the expected type; control-flow jumps (`return`, `break`, `continue`) do not act as a bottom (`Never`) type.
+
+### 2.8 Tuples, Patterns & `where` Expressions (Phase 3.5)
+
+- **Value representation:** A tuple `(T1, T2, ...)` is a flattened value type occupying $\sum \text{slots}(T_i)$ consecutive registers (`unit` = 0 slots, scalar = 1 slot). Tuples have deep copy semantics and no identity.
+- **1-tuple symmetry:** Both `(expr)` and `(T)` are grouping; `(expr,)` and `(T,)` denote a 1-element tuple.
+- **Destructuring only (no numeric `.0` access):** Tuple elements are extracted by pattern matching via `let` destructuring or `where [...]` expressions, enforcing meaningful names at use sites.
+  - `let (q, r) = divmod(10, 3);` — supports per-binding `mut`, `_` wildcard, nested tuple patterns, and an outer type annotation `let (a, b): (i64, f64) = ...;`.
+- **`where [...]` expressions:**
+  - Syntax: `expr where [pattern = value, ...]`.
+  - Bindings are immutable local aliases scoped strictly to `expr` (not `AssignStmt`, not a statement block).
+  - **Evaluation order (explicit):** All bindings in `[...]` are evaluated left-to-right **before** `expr` is evaluated.
 
 ---
 
@@ -298,8 +311,9 @@ func divmod(a: i64, b: i64) -> (i64, i64) {
 - Encoded as `Return a, count, 0` where `count` = number of return values (`0` for `unit`, `1` for Phase 3 scalar returns).
 - Forward-copy safety: `a > 0` implies safe forward iteration.
 
-### 5.3 Main function
+### 5.3 All-paths return & Main function
 
+- **All-paths return (Phase 3.5):** Every function with a non-`unit` return type must return (or diverge via an unbreakable `for {}`) on all reachable control-flow paths (`MissingReturn`). Verified in `TypeChecker` via a single-pass `reachable` state machine.
 - Every program **must define `func main`** (`MissingMainFunction`).
 - **Valid signature:** 0 parameters, return type must be **`unit`** or **`i64`** (`InvalidMainSignature`).
 - `Return` executed in the outermost frame (`frame_depth == 1`) halts execution cleanly while keeping the main frame alive for return-value inspection at `R[0]` (`Halt` is also supported).
@@ -541,10 +555,15 @@ These must never be violated:
 8. **Value types have no identity** — comparison by content, not reference.
 9. **Module is immutable after `Freeze()`** — safe to share.
 10. **Type consistency at merge points** — every path carries the same type.
+11. **No diverging value expressions** — value-producing expressions (`if`, `match`, `where`, `let` RHS) must yield values on all branches; control jumps stay at statement level.
 
 ---
 
 ## 14. Changelog
+
+### 2026-12-01
+- Documented Phase 3.5 **All-paths return** check (`reachable` state machine in `TypeChecker`) and the **non-diverging value expressions** design invariant.
+- Added **Section 2.8 (Tuples, Patterns & `where` Expressions)**: flattened register-block tuples, `let` destructuring + `where [...]` immutable alias bindings (no `.0` index access), explicit left-to-right pre-evaluation order for `where`, and 1-tuple `(T,)` vs grouping `(T)` symmetry.
 
 ### 2026-11-22 (Supersedes `sematic_11022026.md`)
 - Consolidated into a single self-contained `docs/semantics.md` matching the implemented Lexer, Parser, TypeChecker, and VM.

@@ -20,7 +20,9 @@ func demo() {
     )
     (BlockExpr
       (LetStmt
-        (Identifier "age")
+        (IdentPattern :mut false
+          (Identifier "age")
+        )
         (FieldAccess
           (FieldAccess
             (Identifier "user")
@@ -30,14 +32,18 @@ func demo() {
         )
       )
       (LetStmt
-        (Identifier "first")
+        (IdentPattern :mut false
+          (Identifier "first")
+        )
         (IndexExpr
           (Identifier "list")
           (Integer 0)
         )
       )
       (LetStmt
-        (Identifier "r")
+        (IdentPattern :mut false
+          (Identifier "r")
+        )
         (CallExpr
           (Identifier "compute")
           (ArgList
@@ -48,7 +54,9 @@ func demo() {
         )
       )
       (LetStmt
-        (Identifier "chain")
+        (IdentPattern :mut false
+          (Identifier "chain")
+        )
         (CallExpr
           (FieldAccess
             (IndexExpr

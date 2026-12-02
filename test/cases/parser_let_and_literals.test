@@ -19,34 +19,44 @@ func demo() {
     )
     (BlockExpr
       (LetStmt
-        (Identifier "a")
+        (IdentPattern :mut false
+          (Identifier "a")
+        )
         (Integer 42)
       )
       (LetStmt
-        (Identifier "b")
+        (IdentPattern :mut false
+          (Identifier "b")
+        )
         (Decimal 3.14)
       )
       (LetStmt
-        (Identifier "s")
+        (IdentPattern :mut false
+          (Identifier "s")
+        )
         (String "text")
       )
       (LetStmt
-        (Identifier "t")
+        (IdentPattern :mut false
+          (Identifier "t")
+        )
         (Bool true)
       )
       (LetStmt
-        (Identifier "n")
+        (IdentPattern :mut false
+          (Identifier "n")
+        )
         (Null)
       )
       (LetStmt
-        (TypedIdentifier :mut false
+        (IdentPattern :mut false
           (Identifier "typed")
-          (NamedType "i32")
         )
+        (NamedType "i32")
         (Integer 1)
       )
       (LetStmt
-        (TypedIdentifier :mut true
+        (IdentPattern :mut true
           (Identifier "counter")
         )
         (Integer 0)

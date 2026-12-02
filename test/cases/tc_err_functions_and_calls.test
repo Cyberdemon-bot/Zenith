@@ -64,11 +64,11 @@ func main(x: i64) -> i64 {
     (FuncSign :type i64
       (Identifier "helper" :type i64)
       (ArgList
-        (TypedIdentifier :mut false :type i64
+        (Param :type i64
           (Identifier "a" :type i64)
           (NamedType "i64" :type i64)
         )
-        (TypedIdentifier :mut false :type bool
+        (Param :type bool
           (Identifier "b" :type bool)
           (NamedType "bool" :type bool)
         )
@@ -93,7 +93,7 @@ func main(x: i64) -> i64 {
     (FuncSign :type i64
       (Identifier "main" :type i64)
       (ArgList
-        (TypedIdentifier :mut false :type i64
+        (Param :type i64
           (Identifier "x" :type i64)
           (NamedType "i64" :type i64)
         )
@@ -109,14 +109,16 @@ func main(x: i64) -> i64 {
         (BlockExpr)
       )
       (LetStmt :type <error>
-        (TypedIdentifier :mut false :type <error>
+        (IdentPattern :mut false :type <error>
           (Identifier "bad_type" :type <error>)
-          (NamedType "GhostType" :type <error>)
         )
+        (NamedType "GhostType" :type <error>)
         (Integer 1 :type <error>)
       )
       (LetStmt :type <error>
-        (Identifier "c1" :type <error>)
+        (IdentPattern :mut false :type <error>
+          (Identifier "c1" :type <error>)
+        )
         (CallExpr :type <error>
           (Identifier "helper")
           (ArgList
@@ -125,7 +127,9 @@ func main(x: i64) -> i64 {
         )
       )
       (LetStmt :type <error>
-        (Identifier "c2" :type <error>)
+        (IdentPattern :mut false :type <error>
+          (Identifier "c2" :type <error>)
+        )
         (CallExpr :type <error>
           (Identifier "helper")
           (ArgList
@@ -135,7 +139,9 @@ func main(x: i64) -> i64 {
         )
       )
       (LetStmt :type <error>
-        (Identifier "c3" :type <error>)
+        (IdentPattern :mut false :type <error>
+          (Identifier "c3" :type <error>)
+        )
         (CallExpr :type <error>
           (Identifier "unknown_fn")
           (ArgList

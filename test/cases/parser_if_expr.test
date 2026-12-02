@@ -18,7 +18,9 @@ func demo() {
     )
     (BlockExpr
       (LetStmt
-        (Identifier "a")
+        (IdentPattern :mut false
+          (Identifier "a")
+        )
         (IfExpr
           (BinaryExpr :op ">"
             (Identifier "x")
@@ -29,7 +31,9 @@ func demo() {
         )
       )
       (LetStmt
-        (Identifier "b")
+        (IdentPattern :mut false
+          (Identifier "b")
+        )
         (IfExpr
           (BinaryExpr :op "<"
             (Identifier "x")
@@ -96,7 +100,9 @@ func demo() {
         )
       )
       (LetStmt
-        (Identifier "nested")
+        (IdentPattern :mut false
+          (Identifier "nested")
+        )
         (IfExpr
           (ParenExpr
             (IfExpr

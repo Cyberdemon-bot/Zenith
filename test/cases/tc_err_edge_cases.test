@@ -52,11 +52,11 @@ func main() {
     (FuncSign :type <error>
       (Identifier "dup")
       (ArgList
-        (TypedIdentifier :mut false
+        (Param
           (Identifier "a")
           (NamedType "i64")
         )
-        (TypedIdentifier :mut false
+        (Param
           (Identifier "b")
           (NamedType "bool")
         )
@@ -83,16 +83,18 @@ func main() {
     )
     (BlockExpr :type unit
       (LetStmt :type u8
-        (TypedIdentifier :mut false :type u8
+        (IdentPattern :mut false :type u8
           (Identifier "neg_u8" :type u8)
-          (NamedType "u8" :type u8)
         )
+        (NamedType "u8" :type u8)
         (UnaryExpr :op "-" :type <error>
           (Integer 1 :type <error>)
         )
       )
       (LetStmt :type <error>
-        (Identifier "bad_eq" :type <error>)
+        (IdentPattern :mut false :type <error>
+          (Identifier "bad_eq" :type <error>)
+        )
         (BinaryExpr :op "==" :type <error>
           (CallExpr :type unit
             (Identifier "noop")
@@ -113,7 +115,7 @@ func main() {
         )
       )
       (LetStmt :type i64
-        (TypedIdentifier :mut true :type i64
+        (IdentPattern :mut true :type i64
           (Identifier "i" :type i64)
         )
         (Integer 0 :type i64)
@@ -132,10 +134,10 @@ func main() {
         )
       )
       (LetStmt :type i64
-        (TypedIdentifier :mut false :type i64
+        (IdentPattern :mut false :type i64
           (Identifier "bad_for" :type i64)
-          (NamedType "i64" :type i64)
         )
+        (NamedType "i64" :type i64)
         (ForExpr :type <error>
           (BinaryExpr :op "<" :type bool
             (Identifier "i" :type i64)

@@ -9,5 +9,8 @@ let r: &;
 1:9 Expected type annotation
 2:10 Expected type annotation
 3:16 Expected ',' or '>' in type arguments
-4:5 Expected identifier after 'let'
+4:5 Expected pattern
 5:9 Expected type annotation
+
+// === EXPECTED AST ===
+(Program)

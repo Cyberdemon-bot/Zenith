@@ -31,23 +31,25 @@ func main() {
     )
     (BlockExpr :type unit
       (LetStmt :type i8
-        (TypedIdentifier :mut false :type i8
+        (IdentPattern :mut false :type i8
           (Identifier "x" :type i8)
-          (NamedType "i8" :type i8)
         )
+        (NamedType "i8" :type i8)
         (Integer 10 :type i8)
       )
       (ExprStmt :type unit
         (BlockExpr :type unit
           (LetStmt :type f64
-            (TypedIdentifier :mut false :type f64
+            (IdentPattern :mut false :type f64
               (Identifier "x" :type f64)
-              (NamedType "f64" :type f64)
             )
+            (NamedType "f64" :type f64)
             (Decimal 2.5 :type f64)
           )
           (LetStmt :type f64
-            (Identifier "y" :type f64)
+            (IdentPattern :mut false :type f64
+              (Identifier "y" :type f64)
+            )
             (BinaryExpr :op "+" :type f64
               (Identifier "x" :type f64)
               (Decimal 1 :type f64)
@@ -56,26 +58,26 @@ func main() {
         )
       )
       (LetStmt :type i8
-        (TypedIdentifier :mut false :type i8
+        (IdentPattern :mut false :type i8
           (Identifier "z" :type i8)
-          (NamedType "i8" :type i8)
         )
+        (NamedType "i8" :type i8)
         (BinaryExpr :op "+" :type i8
           (Identifier "x" :type i8)
           (Integer 1 :type i8)
         )
       )
       (LetStmt :type i64
-        (TypedIdentifier :mut true :type i64
+        (IdentPattern :mut true :type i64
           (Identifier "n" :type i64)
         )
         (Integer 0 :type i64)
       )
       (LetStmt :type i64
-        (TypedIdentifier :mut false :type i64
+        (IdentPattern :mut false :type i64
           (Identifier "loop_val" :type i64)
-          (NamedType "i64" :type i64)
         )
+        (NamedType "i64" :type i64)
         (ForExpr :type i64
           (BlockExpr :type unit
             (ExprStmt :type unit
@@ -112,10 +114,10 @@ func main() {
         )
       )
       (LetStmt :type u8
-        (TypedIdentifier :mut false :type u8
+        (IdentPattern :mut false :type u8
           (Identifier "grade" :type u8)
-          (NamedType "u8" :type u8)
         )
+        (NamedType "u8" :type u8)
         (IfExpr :type u8
           (BinaryExpr :op "<" :type bool
             (Identifier "loop_val" :type i64)

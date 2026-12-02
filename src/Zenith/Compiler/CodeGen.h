@@ -89,6 +89,7 @@ namespace Zenith {
         void CompileFor(uint32_t node, uint8_t dst, std::string_view label = "");
 
         // sub process
+        void CompilePattern(uint32_t pattern_node, uint32_t value_node, CTType value_type, uint32_t diag_node);
         void CompileUnary(uint32_t node, uint8_t dst);
         void CompileBinary(uint32_t node, uint8_t dst);
         void CompileCast(uint32_t node, uint8_t dst);

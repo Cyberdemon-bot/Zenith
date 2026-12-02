@@ -31,11 +31,11 @@ func main() {
     (FuncSign :type u8
       (Identifier "add_u8" :type u8)
       (ArgList
-        (TypedIdentifier :mut false :type u8
+        (Param :type u8
           (Identifier "x" :type u8)
           (NamedType "u8" :type u8)
         )
-        (TypedIdentifier :mut false :type u8
+        (Param :type u8
           (Identifier "y" :type u8)
           (NamedType "u8" :type u8)
         )
@@ -58,28 +58,32 @@ func main() {
     )
     (BlockExpr :type unit
       (LetStmt :type u8
-        (Identifier "a" :type u8)
+        (IdentPattern :mut false :type u8
+          (Identifier "a" :type u8)
+        )
         (Integer 1 :type u8)
       )
       (LetStmt :type u8
-        (TypedIdentifier :mut false :type u8
+        (IdentPattern :mut false :type u8
           (Identifier "b" :type u8)
-          (NamedType "u8" :type u8)
         )
+        (NamedType "u8" :type u8)
         (BinaryExpr :op "+" :type u8
           (Identifier "a" :type u8)
           (Integer 2 :type u8)
         )
       )
       (LetStmt :type f32
-        (TypedIdentifier :mut false :type f32
+        (IdentPattern :mut false :type f32
           (Identifier "c" :type f32)
-          (NamedType "f32" :type f32)
         )
+        (NamedType "f32" :type f32)
         (Decimal 1.5 :type f32)
       )
       (LetStmt :type i64
-        (Identifier "d" :type i64)
+        (IdentPattern :mut false :type i64
+          (Identifier "d" :type i64)
+        )
         (BinaryExpr :op "+" :type i64
           (ParenExpr :type i64
             (CastExpr :type i64
@@ -96,16 +100,16 @@ func main() {
         )
       )
       (LetStmt :type i64
-        (TypedIdentifier :mut true :type i64
+        (IdentPattern :mut true :type i64
           (Identifier "sum" :type i64)
         )
         (Integer 0 :type i64)
       )
       (LetStmt :type i64
-        (TypedIdentifier :mut false :type i64
+        (IdentPattern :mut false :type i64
           (Identifier "res" :type i64)
-          (NamedType "i64" :type i64)
         )
+        (NamedType "i64" :type i64)
         (LabeledExpr :type i64
           (Label "outer")
           (ForExpr :type i64
@@ -139,7 +143,9 @@ func main() {
         )
       )
       (LetStmt :type i64
-        (Identifier "blk" :type i64)
+        (IdentPattern :mut false :type i64
+          (Identifier "blk" :type i64)
+        )
         (LabeledExpr :type i64
           (Label "block_val")
           (BlockExpr :type i64

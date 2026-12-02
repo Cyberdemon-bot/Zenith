@@ -212,6 +212,7 @@ namespace Zenith {
             case TokenType::GTE:
             case TokenType::AND:
             case TokenType::OR: return ParseNumericExpr(left);
+            case TokenType::WHERE: return ParseWhereExpr(left);
             case TokenType::AS: return ParseCastExpr(left);
             case TokenType::DOT: return ParseFieldAccessExpr(left);
             case TokenType::LPAREN:  return ParseCallExpr(left);
@@ -248,6 +249,90 @@ namespace Zenith {
         uint32_t label = PushNode(NodeType::Label, start);
         return PushNode(NodeType::LabeledExpr, start, end,
             { .labeled = { .label = label, .body = body } });
+    }
+
+    uint32_t Parser::ParseWhereExpr(uint32_t left)
+    {
+        if (GetNode(left).type == NodeType::WhereExpr)
+            return AddError("Chained 'where' clauses are not allowed; wrap the expression in parentheses", ERROR_NODE, ErrorScope::Token, DiagType::InvalidSyntax);
+
+        NextToken(); // consume 'where'
+        if (!CurrTokenIs(TokenType::LBRACKET))
+            return AddError("Expected '[' after 'where'", left);
+
+        StructLitScope allow(m_NoStructLit, false);
+        uint32_t bindings = ParseDelimitedList(
+            NodeType::BindingList,
+            TokenType::RBRACKET,
+            TokenType::COMMA,
+            [this]() { return ParseBinding(); },
+            "Expected ',' or ']' in where bindings"
+        );
+        if (bindings == ERROR_NODE) return ERROR_NODE;
+
+        return PushNode(NodeType::WhereExpr, GetNode(left).start_token, GetNode(bindings).end_token,
+            { .where_expr = { .expr = left, .bindings = bindings } });
+    }
+
+    uint32_t Parser::ParseBinding()
+    {
+        uint32_t pattern = ParsePattern(false);
+        if (pattern == ERROR_NODE) return ERROR_NODE;
+
+        if (!CurrTokenIs(TokenType::EQ))
+            return AddError("Expected '=' in where binding", pattern);
+        NextToken(); // consume '='
+
+        uint32_t value = ParseExpr(PrecedenceType::P_LOWEST);
+        if (value == ERROR_NODE) return ERROR_NODE;
+
+        return PushNode(NodeType::Binding, GetNode(pattern).start_token, GetNode(value).end_token,
+            { .binding = { .pattern = pattern, .value = value } });
+    }
+
+    uint32_t Parser::ParsePattern(bool allow_mut)
+    {
+        DepthGuard guard(m_Depth);
+        if (m_Depth > MAX_DEPTH) return AddError({}, ERROR_NODE, ErrorScope::Token, DiagType::NestingTooDeep);
+
+        if (CurrTokenIs(TokenType::LPAREN))
+        {
+            return ParseTupleOrGroup(
+                NodeType::TuplePattern,
+                [this, allow_mut]() { return ParsePattern(allow_mut); },
+                "Expected ',' or ')' in tuple pattern",
+                EmptyParenMode::DisallowEmpty,
+                "Empty tuple pattern '()' is not allowed"
+            );
+        }
+
+        if (CurrTokenIs(TokenType::MUT))
+        {
+            if (!allow_mut)
+                return AddError("'mut' is not allowed in this pattern", ERROR_NODE, ErrorScope::Token, DiagType::InvalidSyntax);
+            uint32_t mut_tok = CurrToken(); NextToken();
+            if (!CurrTokenIs(TokenType::IDENT))
+                return AddError("Expected identifier after 'mut'");
+            if (GetCurrToken().literal == "_")
+                return AddError("'mut' cannot be applied to wildcard '_'", ERROR_NODE, ErrorScope::Token, DiagType::InvalidSyntax);
+            uint32_t ident = ParseIdentifier();
+            return PushNode(NodeType::IdentPattern, mut_tok, GetNode(ident).end_token,
+                { .ident_pattern = { .ident = ident, .is_mut = 1 } });
+        }
+
+        if (CurrTokenIs(TokenType::IDENT))
+        {
+            if (GetCurrToken().literal == "_")
+            {
+                uint32_t tok = CurrToken(); NextToken();
+                return PushNode(NodeType::Wildcard, tok);
+            }
+            uint32_t ident = ParseIdentifier();
+            return PushNode(NodeType::IdentPattern, GetNode(ident).start_token, GetNode(ident).end_token,
+                { .ident_pattern = { .ident = ident, .is_mut = 0 } });
+        }
+
+        return AddError("Expected pattern");
     }
 
     uint32_t Parser::ParseNumericExpr(uint32_t left)
@@ -386,47 +471,14 @@ namespace Zenith {
     uint32_t Parser::ParseParenExpr()
     {
         StructLitScope allow(m_NoStructLit, false);
-
-        // '()' is the unit tuple
-        if (PeekTokenIs(TokenType::RPAREN))
-        {
-            return ParseDelimitedList(
-                NodeType::Tuple, TokenType::RPAREN, TokenType::COMMA,
-                [this]() { return ParseExpr(PrecedenceType::P_LOWEST); },
-                "Expected ',' or ')' in tuple expression"
-            );
-        }
-
-        uint32_t open = CurrToken(); NextToken(); // consume '('
-        uint32_t first = ParseExpr(PrecedenceType::P_LOWEST);
-        if (first == ERROR_NODE) return ERROR_NODE;
-
-        // '(a)' is grouping, '(a,)' and '(a, b)' are tuples
-        if (CurrTokenIs(TokenType::COMMA))
-        {
-            size_t marker = GetScratchMarker();
-            PushScratch(first);
-            while (CurrTokenIs(TokenType::COMMA))
-            {
-                NextToken(); // consume ','
-                if (CurrTokenIs(TokenType::RPAREN)) break; // trailing comma
-                uint32_t elem = ParseExpr(PrecedenceType::P_LOWEST);
-                if (elem == ERROR_NODE) { RollbackScratch(marker); return ERROR_NODE; }
-                PushScratch(elem);
-            }
-            if (!CurrTokenIs(TokenType::RPAREN))
-            {
-                RollbackScratch(marker);
-                return AddError("Expected ',' or ')' in tuple expression");
-            }
-            uint32_t close = CurrToken(); NextToken(); // consume ')'
-            auto list = CommitList(marker);
-            return PushNode(NodeType::Tuple, open, close, { .list = { .start = list.start, .count = list.count } });
-        }
-
-        if (!CurrTokenIs(TokenType::RPAREN)) return AddError("Expected ')' after expression", first);
-        uint32_t close = CurrToken(); NextToken(); // consume ')'
-        return PushNode(NodeType::ParenExpr, open, close, { .child = first });
+        return ParseTupleOrGroup(
+            NodeType::Tuple,
+            [this]() { return ParseExpr(PrecedenceType::P_LOWEST); },
+            "Expected ',' or ')' in tuple expression",
+            EmptyParenMode::AllowEmptyTuple,
+            "Expected ')' after expression",
+            true
+        );
     }
 
     uint32_t Parser::ParseStructInit()
@@ -444,7 +496,7 @@ namespace Zenith {
         if (fields == ERROR_NODE) return ERROR_NODE;
 
         return PushNode(NodeType::StructInit, GetNode(name).start_token, GetNode(fields).end_token,
-            { .pair = { .first = name, .second = fields } });
+            { .struct_init = { .name = name, .fields = fields } });
     }
 
     uint32_t Parser::ParseFieldInit()
@@ -460,7 +512,7 @@ namespace Zenith {
         }
 
         return PushNode(NodeType::FieldInit, GetNode(name).start_token, GetNode(value).end_token,
-            { .pair = { .first = name, .second = value } });
+            { .field_init = { .name = name, .value = value } });
     }
 
     uint32_t Parser::ParseArrowBody()
@@ -633,11 +685,7 @@ namespace Zenith {
 
     uint32_t Parser::ParseAssignStmt(uint32_t lhs)
     {
-        NodeType lt = m_Nodes[lhs].type;
-        if (lt != NodeType::Identifier &&
-            lt != NodeType::FieldAccess &&
-            lt != NodeType::IndexExpr   &&
-            lt != NodeType::DerefExpr)
+        if (!IsAssignTarget(m_Nodes[lhs].type))
             return AddError("Invalid assignment target", lhs, ErrorScope::NodeStart, DiagType::InvalidStatement);
 
         NextToken();
@@ -654,11 +702,8 @@ namespace Zenith {
     uint32_t Parser::ParseLetStmt()
     {
         uint32_t start = CurrToken(), end; NextToken();
-        uint8_t is_mut = 0;
-        if (CurrTokenIs(TokenType::MUT)) { is_mut = 1; NextToken(); }
-
-        if (!CurrTokenIs(TokenType::IDENT)) return AddError("Expected identifier after 'let'");
-        uint32_t ident = ParseIdentifier();
+        uint32_t pattern = ParsePattern(true);
+        if (pattern == ERROR_NODE) return ERROR_NODE;
 
         uint32_t type_annot = ERROR_NODE;
         if (CurrTokenIs(TokenType::COLON))
@@ -668,28 +713,19 @@ namespace Zenith {
             if (type_annot == ERROR_NODE) return ERROR_NODE;
         }
 
-        uint32_t target;
-        if (type_annot == ERROR_NODE && is_mut == 0) target = ident;
-        else
-        {
-            uint32_t t_start = GetNode(ident).start_token;
-            uint32_t t_end = (type_annot != ERROR_NODE) ? GetNode(type_annot).end_token : GetNode(ident).end_token;
-            target = PushNode(NodeType::TypedIdentifier, t_start, t_end,
-                { .typed_ident = { .ident = ident, .type = type_annot, .is_mut = is_mut } });
-        }
-
-        if (!CurrTokenIs(TokenType::EQ)) 
-            return AddError("Expected '=' in variable declaration", target);
+        uint32_t ref_node = (type_annot != ERROR_NODE) ? type_annot : pattern;
+        if (!CurrTokenIs(TokenType::EQ))
+            return AddError("Expected '=' in variable declaration", ref_node);
         NextToken(); // consume '='
 
         uint32_t value = ParseExpr(PrecedenceType::P_LOWEST);
         if (value == ERROR_NODE) return ERROR_NODE;
 
-        if (!CurrTokenIs(TokenType::SEMICOLON)) 
+        if (!CurrTokenIs(TokenType::SEMICOLON))
             return AddError("Expected ';' after let statement", value, ErrorScope::TokenBefore);
         end = CurrToken(); NextToken();
         return PushNode(NodeType::LetStmt, start, end,
-            { .let = { .target = target, .value = value } });
+            { .let = { .pattern = pattern, .type = type_annot, .value = value } });
     }
     
     uint32_t Parser::ParseReturnStmt()
@@ -773,7 +809,7 @@ namespace Zenith {
             NodeType::ArgList,
             TokenType::RPAREN,
             TokenType::COMMA,
-            [this]() { return ParseTypedIdent("Expected parameter name"); },
+            [this]() { return ParseParam(); },
             "Expected ',' or ')' in parameter list"
         );
         if (params == ERROR_NODE) return ERROR_NODE;
@@ -824,7 +860,7 @@ namespace Zenith {
             NodeType::ArgList,
             TokenType::RBRACE,
             TokenType::COMMA,
-            [this]() { return ParseTypedIdent("Expected field name in struct body"); },
+            [this]() { return ParseFieldDecl(); },
             "Expected ',' or '}' in struct body"
         );
         if (fields == ERROR_NODE) return ERROR_NODE;
@@ -833,20 +869,34 @@ namespace Zenith {
             { .struct_decl = { .name = name, .fields = fields, .is_pub = is_pub } });
     }
 
-    uint32_t Parser::ParseTypedIdent(std::string_view missing_name_message)
+    bool Parser::ParseNameType(std::string_view missing_name_msg, uint32_t& out_name, uint32_t& out_type)
     {
-        if (!CurrTokenIs(TokenType::IDENT)) return AddError(missing_name_message);
-        uint32_t ident = ParseIdentifier();
+        if (!CurrTokenIs(TokenType::IDENT)) { AddError(missing_name_msg); return false; }
+        out_name = ParseIdentifier();
 
-        if (!CurrTokenIs(TokenType::COLON)) return AddError("Expected ':' after name", ident);
+        if (!CurrTokenIs(TokenType::COLON)) { AddError("Expected ':' after name", out_name); return false; }
         NextToken();
 
-        uint32_t type = ParseTypeAnnotation();
-        if (type == ERROR_NODE) return ERROR_NODE;
+        out_type = ParseTypeAnnotation();
+        return out_type != ERROR_NODE;
+    }
 
-        return PushNode(NodeType::TypedIdentifier,
-            GetNode(ident).start_token, GetNode(type).end_token,
-            { .typed_ident = { .ident = ident, .type = type, .is_mut = 0 } });
+    uint32_t Parser::ParseParam()
+    {
+        uint32_t name = ERROR_NODE, type = ERROR_NODE;
+        if (!ParseNameType("Expected parameter name", name, type)) return ERROR_NODE;
+        return PushNode(NodeType::Param,
+            GetNode(name).start_token, GetNode(type).end_token,
+            { .param = { .name = name, .type = type, .is_mut = 0 } });
+    }
+
+    uint32_t Parser::ParseFieldDecl()
+    {
+        uint32_t name = ERROR_NODE, type = ERROR_NODE;
+        if (!ParseNameType("Expected field name in struct body", name, type)) return ERROR_NODE;
+        return PushNode(NodeType::FieldDecl,
+            GetNode(name).start_token, GetNode(type).end_token,
+            { .field_decl = { .name = name, .type = type, .is_pub = 0 } });
     }
 
     // helpers
@@ -939,10 +989,8 @@ namespace Zenith {
 
     uint32_t Parser::ParseTupleType()
     {
-        return ParseDelimitedList(
+        return ParseTupleOrGroup(
             NodeType::TupleType,
-            TokenType::RPAREN,
-            TokenType::COMMA,
             [this]() { return ParseTypeAnnotation(); },
             "Expected ',' or ')' in tuple type"
         );

@@ -1,0 +1,14 @@
+// === INPUT: SOURCE ===
+func main() {
+    let () = 1;
+    let mut _ = 2;
+    let a = x where [mut y = 1];
+    let b = x where [y = 1] where [z = 2];
+    let c = x where y = 1;
+}
+// === EXPECTED ERRORS ===
+2:10 Empty tuple pattern '()' is not allowed
+3:13 'mut' cannot be applied to wildcard '_'
+4:22 'mut' is not allowed in this pattern
+5:29 Chained 'where' clauses are not allowed; wrap the expression in parentheses
+6:21 Expected '[' after 'where'

@@ -36,7 +36,9 @@ func main() {
     )
     (BlockExpr :type unit
       (LetStmt :type i64
-        (Identifier "x" :type i64)
+        (IdentPattern :mut false :type i64
+          (Identifier "x" :type i64)
+        )
         (Integer 1 :type i64)
       )
     )
@@ -48,11 +50,15 @@ func main() {
     )
     (BlockExpr :type unit
       (LetStmt :type i64
-        (Identifier "x" :type i64)
+        (IdentPattern :mut false :type i64
+          (Identifier "x" :type i64)
+        )
         (Integer 10 :type i64)
       )
       (LetStmt :type <error>
-        (Identifier "x" :type <error>)
+        (IdentPattern :mut false :type <error>
+          (Identifier "x" :type <error>)
+        )
         (Integer 20 :type i64)
       )
       (AssignStmt :type <error>
@@ -60,15 +66,17 @@ func main() {
         (Integer 30 :type i64)
       )
       (LetStmt :type i64
-        (TypedIdentifier :mut false :type i64
+        (IdentPattern :mut false :type i64
           (Identifier "missing" :type i64)
-          (NamedType "i64" :type i64)
         )
+        (NamedType "i64" :type i64)
         (LabeledExpr :type <error>
           (Label "blk")
           (BlockExpr :type <error>
             (LetStmt :type i64
-              (Identifier "a" :type i64)
+              (IdentPattern :mut false :type i64
+                (Identifier "a" :type i64)
+              )
               (Integer 1 :type i64)
             )
           )

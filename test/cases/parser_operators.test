@@ -18,7 +18,9 @@ func demo() {
     )
     (BlockExpr
       (LetStmt
-        (Identifier "sum")
+        (IdentPattern :mut false
+          (Identifier "sum")
+        )
         (BinaryExpr :op "+"
           (Integer 1)
           (BinaryExpr :op "*"
@@ -28,7 +30,9 @@ func demo() {
         )
       )
       (LetStmt
-        (Identifier "grouped")
+        (IdentPattern :mut false
+          (Identifier "grouped")
+        )
         (BinaryExpr :op "*"
           (ParenExpr
             (BinaryExpr :op "+"
@@ -40,19 +44,25 @@ func demo() {
         )
       )
       (LetStmt
-        (Identifier "neg")
+        (IdentPattern :mut false
+          (Identifier "neg")
+        )
         (UnaryExpr :op "-"
           (Identifier "a")
         )
       )
       (LetStmt
-        (Identifier "not")
+        (IdentPattern :mut false
+          (Identifier "not")
+        )
         (UnaryExpr :op "!"
           (Identifier "a")
         )
       )
       (LetStmt
-        (Identifier "cmp")
+        (IdentPattern :mut false
+          (Identifier "cmp")
+        )
         (BinaryExpr :op "=="
           (BinaryExpr :op ">="
             (Identifier "a")
@@ -67,7 +77,9 @@ func demo() {
         )
       )
       (LetStmt
-        (Identifier "logic")
+        (IdentPattern :mut false
+          (Identifier "logic")
+        )
         (BinaryExpr :op "or"
           (Identifier "a")
           (BinaryExpr :op "and"
@@ -79,7 +91,9 @@ func demo() {
         )
       )
       (LetStmt
-        (Identifier "deref")
+        (IdentPattern :mut false
+          (Identifier "deref")
+        )
         (DerefExpr
           (Identifier "p")
         )

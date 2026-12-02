@@ -20,7 +20,7 @@ func main() {
     (FuncSign :type i8
       (Identifier "take_i8" :type i8)
       (ArgList
-        (TypedIdentifier :mut false :type i8
+        (Param :type i8
           (Identifier "v" :type i8)
           (NamedType "i8" :type i8)
         )
@@ -40,40 +40,44 @@ func main() {
     )
     (BlockExpr :type unit
       (LetStmt :type i8
-        (TypedIdentifier :mut false :type i8
+        (IdentPattern :mut false :type i8
           (Identifier "min_i8" :type i8)
-          (NamedType "i8" :type i8)
         )
+        (NamedType "i8" :type i8)
         (UnaryExpr :op "-" :type i8
           (Integer 128 :type i8)
         )
       )
       (LetStmt :type i16
-        (TypedIdentifier :mut false :type i16
+        (IdentPattern :mut false :type i16
           (Identifier "min_i16" :type i16)
-          (NamedType "i16" :type i16)
         )
+        (NamedType "i16" :type i16)
         (UnaryExpr :op "-" :type i16
           (Integer 32768 :type i16)
         )
       )
       (LetStmt :type i32
-        (TypedIdentifier :mut false :type i32
+        (IdentPattern :mut false :type i32
           (Identifier "min_i32" :type i32)
-          (NamedType "i32" :type i32)
         )
+        (NamedType "i32" :type i32)
         (UnaryExpr :op "-" :type i32
           (Integer 2147483648 :type i32)
         )
       )
       (LetStmt :type i8
-        (Identifier "inferred_min" :type i8)
+        (IdentPattern :mut false :type i8
+          (Identifier "inferred_min" :type i8)
+        )
         (UnaryExpr :op "-" :type i8
           (Integer 128 :type i8)
         )
       )
       (LetStmt :type i8
-        (Identifier "pass_min" :type i8)
+        (IdentPattern :mut false :type i8
+          (Identifier "pass_min" :type i8)
+        )
         (CallExpr :type i8
           (Identifier "take_i8")
           (ArgList
@@ -82,7 +86,9 @@ func main() {
         )
       )
       (LetStmt :type u8
-        (Identifier "chain" :type u8)
+        (IdentPattern :mut false :type u8
+          (Identifier "chain" :type u8)
+        )
         (CastExpr :type u8
           (ParenExpr :type bool
             (CastExpr :type bool
@@ -104,7 +110,9 @@ func main() {
         )
       )
       (LetStmt :type bool
-        (Identifier "eq_bool" :type bool)
+        (IdentPattern :mut false :type bool
+          (Identifier "eq_bool" :type bool)
+        )
         (BinaryExpr :op "or" :type bool
           (ParenExpr :type bool
             (BinaryExpr :op "==" :type bool

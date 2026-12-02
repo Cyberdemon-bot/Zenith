@@ -40,19 +40,19 @@ namespace Zenith {
             for (uint32_t j = 0; j < params_cnt; ++j)
             {
                 const uint32_t param_idx = ListItem(sign.data.func_sign.params, j);
-                const auto& ti = m_Ast.nodes[param_idx].data.typed_ident;
-                std::string_view param_name = GetName(ti.ident);
+                const auto& param = m_Ast.nodes[param_idx].data.param;
+                std::string_view param_name = GetName(param.name);
                 CTType param_type = func.params[j];
 
                 if (!AddSymbol({
                     .name = param_name,
                     .depth = m_CurrentDepth,
                     .type = param_type,
-                    .is_mut = (ti.is_mut != 0)
-                })) AddError(ti.ident, { DiagType::RedeclaredIdentifier, param_name });
+                    .is_mut = (param.is_mut != 0)
+                })) AddError(param.name, { DiagType::RedeclaredIdentifier, param_name });
 
                 SetNodeType(param_idx, param_type);
-                SetNodeType(ti.ident, param_type);
+                SetNodeType(param.name, param_type);
             }
 
             CheckBlock(decl.data.func_decl.body, CTType::Unit(), "", false);
@@ -267,12 +267,14 @@ namespace Zenith {
 
                 std::string_view name = GetName(label);
                 const auto& expr = m_Ast.nodes[body];
+                if (!IsLabelableNode(expr.type))
+                    COMMIT_ERROR(DiagType::UnsupportedFeature, "labeled expression body");
                 switch (expr.type)
                 {
                     case NodeType::BlockExpr: ACTUAL(CheckBlock(body, expected, name, true));
                     case NodeType::IfExpr:    ACTUAL(CheckIf(body, expected, name));
                     case NodeType::ForExpr:   ACTUAL(CheckFor(body, expected, name));
-                    default: COMMIT_ERROR(DiagType::UnsupportedFeature, "labeled expression body");
+                    default:                  ERROR();
                 }
                 break;
             }
@@ -452,6 +454,51 @@ namespace Zenith {
         return SetNodeType(node, target_type);
     }
 
+    bool TypeChecker::CheckPattern(uint32_t pattern_node, CTType type, bool allow_mut)
+    {
+        if (pattern_node == ERROR_NODE || pattern_node >= m_Ast.nodes.size()) return false;
+        const auto& n = m_Ast.nodes[pattern_node];
+
+        switch (n.type)
+        {
+            case NodeType::IdentPattern:
+            {
+                uint32_t ident = n.data.ident_pattern.ident;
+                bool is_mut = allow_mut && (n.data.ident_pattern.is_mut != 0);
+                std::string_view name = GetName(ident);
+
+                SetNodeType(pattern_node, type);
+                SetNodeType(ident, type);
+
+                if (!AddSymbol({ name, m_CurrentDepth, type, is_mut }))
+                {
+                    AddError(ident, { DiagType::RedeclaredIdentifier, name });
+                    SetNodeType(ident, CTType::Error());
+                    SetNodeType(pattern_node, CTType::Error());
+                    return false;
+                }
+                return true;
+            }
+            case NodeType::Wildcard:
+            {
+                SetNodeType(pattern_node, type);
+                return true;
+            }
+            case NodeType::TuplePattern:
+            {
+                AddError(pattern_node, { DiagType::UnsupportedFeature, "tuple patterns" });
+                SetNodeType(pattern_node, CTType::Error());
+                return false;
+            }
+            default:
+            {
+                AddError(pattern_node, { DiagType::UnsupportedFeature, "binding pattern" });
+                SetNodeType(pattern_node, CTType::Error());
+                return false;
+            }
+        }
+    }
+
     void TypeChecker::CheckStmt(uint32_t node)
     {
         if (node == ERROR_NODE || node >= m_Ast.nodes.size()) return;
@@ -461,42 +508,18 @@ namespace Zenith {
         {
             case NodeType::LetStmt:
             {
-                uint32_t target = n.data.let.target;
+                uint32_t pattern = n.data.let.pattern;
+                uint32_t type = n.data.let.type;
                 uint32_t value = n.data.let.value;
 
-                if (target == ERROR_NODE) { ValidateExpr(value, CTType::Unknown()); SetNodeType(node, CTType::Error()); break; }
-                uint32_t ident = ERROR_NODE, type = ERROR_NODE; bool is_mut = false;
+                if (pattern == ERROR_NODE) { ValidateExpr(value, CTType::Unknown()); SetNodeType(node, CTType::Error()); break; }
 
-                const auto& target_node = m_Ast.nodes[target];
-                if (target_node.type == NodeType::Identifier) ident = target;
-                else if (target_node.type == NodeType::TypedIdentifier)
-                {
-                    auto ti = target_node.data.typed_ident;
-                    ident = ti.ident; type = ti.type; is_mut = (ti.is_mut != 0);
-                }
-                else
-                {
-                    AddError(target, { DiagType::UnsupportedFeature, "let binding target" });
-                    ValidateExpr(value, CTType::Unknown());
-                    SetNodeType(node, CTType::Error());
-                    break;
-                }
-
-                std::string_view name = GetName(ident);
                 CTType var_type = (type != ERROR_NODE) ? ResolveTypeNode(type) : CTType::Unknown();
                 CTType val_type = ValidateExpr(value, var_type, DiagType::LetTypeMismatch);
                 if (type == ERROR_NODE) var_type = val_type;
-                SetNodeType(node, var_type);
-                SetNodeType(target, var_type);
-                SetNodeType(ident, var_type);
 
-                if (!AddSymbol({ name, m_CurrentDepth, var_type, is_mut }))
-                {
-                    AddError(ident, { DiagType::RedeclaredIdentifier, name });
-                    SetNodeType(ident, CTType::Error());
-                    SetNodeType(target, CTType::Error());
-                    SetNodeType(node, CTType::Error());
-                }
+                bool ok = CheckPattern(pattern, var_type, true);
+                SetNodeType(node, ok ? var_type : CTType::Error());
                 break;
             }
             case NodeType::AssignStmt:
@@ -510,10 +533,16 @@ namespace Zenith {
                     break;
                 }
 
+                if (!IsAssignTarget(m_Ast.nodes[target].type))
+                {
+                    AddError(target, { DiagType::InvalidAssignTarget });
+                    ValidateExpr(value, CTType::Unknown());
+                    SetNodeType(node, CTType::Error());
+                    break;
+                }
                 if (m_Ast.nodes[target].type != NodeType::Identifier)
                 {
-                    // support general assignable expr
-                    AddError(target, { DiagType::InvalidAssignTarget });
+                    AddError(target, { DiagType::UnsupportedFeature, "complex assignment target" });
                     ValidateExpr(value, CTType::Unknown());
                     SetNodeType(node, CTType::Error());
                     break;

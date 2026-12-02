@@ -33,7 +33,9 @@ namespace Zenith {
                 case NodeType::Null:            return "Null";
                 case NodeType::Tuple:           return "Tuple";
                 case NodeType::Identifier:      return "Identifier";
-                case NodeType::TypedIdentifier: return "TypedIdentifier";
+                case NodeType::IdentPattern:    return "IdentPattern";
+                case NodeType::TuplePattern:    return "TuplePattern";
+                case NodeType::Wildcard:        return "Wildcard";
                 case NodeType::Label:           return "Label";
                 case NodeType::UnaryExpr:       return "UnaryExpr";
                 case NodeType::BinaryExpr:      return "BinaryExpr";
@@ -49,6 +51,9 @@ namespace Zenith {
                 case NodeType::StructInit:      return "StructInit";
                 case NodeType::FieldInit:       return "FieldInit";
                 case NodeType::FieldInitList:   return "FieldInitList";
+                case NodeType::WhereExpr:       return "WhereExpr";
+                case NodeType::BindingList:     return "BindingList";
+                case NodeType::Binding:         return "Binding";
                 case NodeType::LabeledExpr:     return "LabeledExpr";
                 case NodeType::BlockExpr:       return "BlockExpr";
                 case NodeType::IfExpr:          return "IfExpr";
@@ -69,7 +74,9 @@ namespace Zenith {
                 case NodeType::TypeArgList:     return "TypeArgList";
                 case NodeType::FuncDecl:        return "FuncDecl";
                 case NodeType::FuncSign:        return "FuncSign";
+                case NodeType::Param:           return "Param";
                 case NodeType::StructDecl:      return "StructDecl";
+                case NodeType::FieldDecl:       return "FieldDecl";
                 case NodeType::ClassDecl:       return "ClassDecl";
                 case NodeType::Program:         return "Program";
                 default:                        return "Unknown";
@@ -288,14 +295,26 @@ namespace Zenith {
                     break;
                 case NodeType::LetStmt:
                     append_type_attr();
-                    print_child(node.data.let.target);
+                    print_child(node.data.let.pattern);
+                    print_child(node.data.let.type);
                     print_child(node.data.let.value);
                     break;
-                case NodeType::TypedIdentifier:
-                    out << " :mut " << (node.data.typed_ident.is_mut ? "true" : "false");
+                case NodeType::Param:
+                    if (node.data.param.is_mut) out << " :mut true";
                     append_type_attr();
-                    print_child(node.data.typed_ident.ident);
-                    print_child(node.data.typed_ident.type);
+                    print_child(node.data.param.name);
+                    print_child(node.data.param.type);
+                    break;
+                case NodeType::FieldDecl:
+                    if (node.data.field_decl.is_pub) out << " :pub true";
+                    append_type_attr();
+                    print_child(node.data.field_decl.name);
+                    print_child(node.data.field_decl.type);
+                    break;
+                case NodeType::IdentPattern:
+                    out << " :mut " << (node.data.ident_pattern.is_mut ? "true" : "false");
+                    append_type_attr();
+                    print_child(node.data.ident_pattern.ident);
                     break;
                 case NodeType::FuncDecl:
                     if (node.data.func_decl.is_pub) out << " :pub true";
@@ -322,10 +341,24 @@ namespace Zenith {
                     print_child(node.data.new_expr.args);
                     break;
                 case NodeType::StructInit:
+                    append_type_attr();
+                    print_child(node.data.struct_init.name);
+                    print_child(node.data.struct_init.fields);
+                    break;
                 case NodeType::FieldInit:
                     append_type_attr();
-                    print_child(node.data.pair.first);
-                    print_child(node.data.pair.second);
+                    print_child(node.data.field_init.name);
+                    print_child(node.data.field_init.value);
+                    break;
+                case NodeType::WhereExpr:
+                    append_type_attr();
+                    print_child(node.data.where_expr.expr);
+                    print_child(node.data.where_expr.bindings);
+                    break;
+                case NodeType::Binding:
+                    append_type_attr();
+                    print_child(node.data.binding.pattern);
+                    print_child(node.data.binding.value);
                     break;
                 case NodeType::BreakStmt:
                     append_type_attr();
@@ -355,8 +388,10 @@ namespace Zenith {
                 case NodeType::BlockExpr:
                 case NodeType::ArgList:
                 case NodeType::FieldInitList:
+                case NodeType::BindingList:
                 case NodeType::Tuple:
                 case NodeType::TupleType:
+                case NodeType::TuplePattern:
                 case NodeType::TypeArgList:
                     append_type_attr();
                     print_list(node.data.list.start, node.data.list.count);

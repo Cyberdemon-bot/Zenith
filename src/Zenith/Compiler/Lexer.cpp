@@ -11,7 +11,7 @@ namespace Zenith {
             TokenType type;
         };
 
-        constexpr std::array<KeyPair, 23> KEYWORDS = {{
+        constexpr std::array<KeyPair, 24> KEYWORDS = {{
             {"and",      TokenType::AND},
             {"as",       TokenType::AS},
             {"break",    TokenType::BREAK},
@@ -34,7 +34,8 @@ namespace Zenith {
             {"pub",      TokenType::PUB},
             {"return",   TokenType::RETURN},
             {"struct",   TokenType::STRUCT},
-            {"true",     TokenType::TRUE}
+            {"true",     TokenType::TRUE},
+            {"where",    TokenType::WHERE}
         }};
 
         static_assert(std::ranges::is_sorted(KEYWORDS, {}, &KeyPair::name), "KEYWORDS must stay sorted");

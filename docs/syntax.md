@@ -65,10 +65,10 @@ pub struct Vec2 {
 ## 2. Statements
 
 ### Variable Declarations (`let`)
-Variables are immutable by default unless declared with `mut`. Type annotations are optional.
+Variables are immutable by default unless declared with `mut`. Type annotations are optional and apply to the entire binding pattern.
 
 ```ebnf
-let_stmt         := "let" "mut"? IDENT ( ":" type_annotation )? "=" expr ";"
+let_stmt         := "let" pattern ( ":" type_annotation )? "=" expr ";"
 ```
 
 *Example:*
@@ -76,6 +76,20 @@ let_stmt         := "let" "mut"? IDENT ( ":" type_annotation )? "=" expr ";"
 let a = 42;
 let typed: i32 = 1;
 let mut counter = 0;
+let (q, r) = divmod(10, 3);
+let (mut sum, _) = try_sum(a, b);
+let (x, y): (i64, f64) = (1, 2.5);
+```
+
+### Patterns
+Patterns bind or destructure runtime values in `let` statements and `where` clauses (and `match` in Phase 4+). In `where` clauses, patterns are always immutable (`mut` is not permitted).
+
+```ebnf
+pattern          := "mut"? IDENT
+                  | "_"
+                  | tuple_pattern
+
+tuple_pattern    := "(" pattern ( "," pattern )* ","? ")"
 ```
 
 ### Control Statements
@@ -139,7 +153,9 @@ type_arg_list    := type_annotation ( "," type_annotation )* ","?
 
 ref_type         := "&" "mut"? type_annotation
 dyn_type         := "dyn" named_type
-tuple_type       := "(" ( type_annotation ( "," type_annotation )* ","? )? ")"
+tuple_type       := "(" ")"                                            (* unit type *)
+                  | "(" type_annotation "," ( type_annotation ( "," type_annotation )* ","? )? ")"
+                  | "(" type_annotation ")"                           (* grouping, resolves to T *)
 ```
 
 *Example:*
@@ -148,6 +164,7 @@ i32
 Vec<i32>
 &Vec2
 &mut Vec2
+(i32,)
 (i32, i32)
 ()
 ```
@@ -257,11 +274,15 @@ for item in &mut list { process(item); }
 
 ### Infix Operations
 ```ebnf
-infix_op         := binop
+infix_op         := "where" "[" binding_list? "]"     (* scoped local bindings *)
+                  | binop
                   | "as" type_annotation              (* primitive cast *)
                   | "." IDENT                         (* field access *)
                   | "(" arg_list? ")"                 (* call *)
                   | "[" expr "]"                      (* index *)
+
+binding_list     := binding ( "," binding )* ","?
+binding          := pattern "=" expr
 
 arg_list         := expr ( "," expr )* ","?
 
@@ -273,6 +294,12 @@ binop            := "or"
                   | "*"  | "/"  | "%"
 ```
 
+*Example (`where`):*
+```zenith
+return q * 10 + r where [(q, r) = divmod(a, b)];
+let dot = x * u + y * v where [(x, y) = p1, (u, v) = p2];
+```
+
 ---
 
 ## 5. Operator Precedence (Low to High)
@@ -282,13 +309,14 @@ Precedence is strictly enforced during expression climbing:
 | Level | Precedence Name | Operators | Associativity | Description |
 | :---: | :--- | :--- | :---: | :--- |
 | **0** | `P_LOWEST` | | | Lowest base precedence |
-| **1** | `P_OR` | `or` | Left | Logical OR |
-| **2** | `P_AND` | `and` | Left | Logical AND |
-| **3** | `P_EQUALS` | `==`, `!=` | Left | Equality comparisons |
-| **4** | `P_LESSGREATER` | `<`, `<=`, `>`, `>=` | Left | Relational comparisons |
-| **5** | `P_SUM` | `+`, `-` | Left | Addition, subtraction |
-| **6** | `P_PRODUCT` | `*`, `/`, `%` | Left | Multiplication, division, remainder |
-| **7** | `P_CAST` | `as` | Left | Type cast (`expr as T`) |
-| **8** | `P_UNARY` | `!`, `-`, `*` (deref), `&`, `&mut`, `new`, `mut new` | Right | Unary prefix operators |
-| **9** | `P_CALL` | `.`, `(args)` | Left | Member access, function call |
-| **10** | `P_INDEX` | `[index]` | Left | Array / collection indexing |
+| **1** | `P_WHERE` | `where [...]` | Non-assoc | Scoped local bindings |
+| **2** | `P_OR` | `or` | Left | Logical OR |
+| **3** | `P_AND` | `and` | Left | Logical AND |
+| **4** | `P_EQUALS` | `==`, `!=` | Left | Equality comparisons |
+| **5** | `P_LESSGREATER` | `<`, `<=`, `>`, `>=` | Left | Relational comparisons |
+| **6** | `P_SUM` | `+`, `-` | Left | Addition, subtraction |
+| **7** | `P_PRODUCT` | `*`, `/`, `%` | Left | Multiplication, division, remainder |
+| **8** | `P_CAST` | `as` | Left | Type cast (`expr as T`) |
+| **9** | `P_UNARY` | `!`, `-`, `*` (deref), `&`, `&mut`, `new`, `mut new` | Right | Unary prefix operators |
+| **10** | `P_CALL` | `.`, `(args)` | Left | Member access, function call |
+| **11** | `P_INDEX` | `[index]` | Left | Array / collection indexing |

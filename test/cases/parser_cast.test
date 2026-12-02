@@ -14,14 +14,18 @@ func main() {
     )
     (BlockExpr
       (LetStmt
-        (Identifier "x")
+        (IdentPattern :mut false
+          (Identifier "x")
+        )
         (CastExpr
           (Integer 1)
           (NamedType "f64")
         )
       )
       (LetStmt
-        (Identifier "y")
+        (IdentPattern :mut false
+          (Identifier "y")
+        )
         (BinaryExpr :op "+"
           (Integer 1)
           (CastExpr
@@ -31,7 +35,9 @@ func main() {
         )
       )
       (LetStmt
-        (Identifier "z")
+        (IdentPattern :mut false
+          (Identifier "z")
+        )
         (BinaryExpr :op "*"
           (ParenExpr
             (CastExpr

@@ -14,17 +14,23 @@ func demo() {
     )
     (BlockExpr
       (LetStmt
-        (Identifier "unit")
+        (IdentPattern :mut false
+          (Identifier "unit")
+        )
         (Tuple)
       )
       (LetStmt
-        (Identifier "single")
+        (IdentPattern :mut false
+          (Identifier "single")
+        )
         (Tuple
           (Integer 1)
         )
       )
       (LetStmt
-        (Identifier "triple")
+        (IdentPattern :mut false
+          (Identifier "triple")
+        )
         (Tuple
           (Integer 1)
           (Identifier "counter")

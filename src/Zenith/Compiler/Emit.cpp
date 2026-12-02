@@ -104,7 +104,7 @@ namespace Zenith {
         for (uint32_t i = 0; i < func.params.size(); ++i)
         {
             const uint32_t param_node = ListItem(sign.params, i);
-            std::string_view param_name = GetName(GetNode(param_node).data.typed_ident.ident);
+            std::string_view param_name = GetName(GetNode(param_node).data.param.name);
             m_Context.locals.push_back(LocalVar
             {
                 .name = param_name,
@@ -131,6 +131,54 @@ namespace Zenith {
         m_Builder.SetMaxRegs(static_cast<uint8_t>(m_Context.max_regs));
     }
 
+    void CodeGen::CompilePattern(uint32_t pattern_node, uint32_t value_node, CTType value_type, uint32_t diag_node)
+    {
+        if (m_Func.failed) return;
+
+        const auto& n = GetNode(pattern_node);
+        switch (n.type)
+        {
+            case NodeType::IdentPattern:
+            {
+                const uint32_t ident_node = n.data.ident_pattern.ident;
+                uint8_t var_reg = (value_type == CTType::Unit()) ? 0 : AllocLocal(diag_node);
+                if (m_Func.failed) return;
+                if (value_node != ERROR_NODE)
+                {
+                    CompileExpr(value_node, var_reg);
+                    if (m_Func.failed) return;
+                }
+
+                m_Context.locals.push_back(LocalVar
+                {
+                    .name = GetName(ident_node),
+                    .depth = m_Context.depth,
+                    .reg = var_reg,
+                    .type = value_type,
+                });
+                break;
+            }
+            case NodeType::Wildcard:
+            {
+                if (value_node != ERROR_NODE)
+                {
+                    if (value_type == CTType::Unit()) CompileExpr(value_node, 0);
+                    else
+                    {
+                        TempGuard guard(m_Context.reg_top);
+                        uint8_t tmp = AllocTemp(value_node);
+                        if (m_Func.failed) return;
+                        CompileExpr(value_node, tmp);
+                    }
+                }
+                break;
+            }
+            default:
+                ZN_CORE_ASSERT(false, "Unsupported binding pattern");
+                break;
+        }
+    }
+
     void CodeGen::CompileStmt(uint32_t node)
     {
         if (m_Func.failed) return;
@@ -141,26 +189,7 @@ namespace Zenith {
             case NodeType::LetStmt:
             {
                 const auto& ls = n.data.let;
-                const uint32_t ident_node = (GetNode(ls.target).type == NodeType::TypedIdentifier)
-                                          ? GetNode(ls.target).data.typed_ident.ident
-                                          : ls.target;
-                CTType var_type = TypeOf(node);
-                uint8_t var_reg = (var_type == CTType::Unit()) ? 0 : AllocLocal(node);
-
-                if (m_Func.failed) return;
-                if (ls.value != ERROR_NODE)
-                {
-                    CompileExpr(ls.value, var_reg);
-                    if (m_Func.failed) return;
-                }
-
-                m_Context.locals.push_back(LocalVar
-                {
-                    .name = GetName(ident_node),
-                    .depth = m_Context.depth,
-                    .reg = var_reg,
-                    .type = var_type,
-                });
+                CompilePattern(ls.pattern, ls.value, TypeOf(node), node);
                 break;
             }
             case NodeType::AssignStmt:

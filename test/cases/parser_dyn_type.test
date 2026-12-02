@@ -13,7 +13,7 @@ func demo(shape: dyn Shape) -> dyn Shape {
     (FuncSign
       (Identifier "demo")
       (ArgList
-        (TypedIdentifier :mut false
+        (Param
           (Identifier "shape")
           (DynType
             (NamedType "Shape")
@@ -26,36 +26,36 @@ func demo(shape: dyn Shape) -> dyn Shape {
     )
     (BlockExpr
       (LetStmt
-        (TypedIdentifier :mut false
+        (IdentPattern :mut false
           (Identifier "a")
-          (DynType
-            (NamedType "Shape")
-          )
+        )
+        (DynType
+          (NamedType "Shape")
         )
         (Identifier "shape")
       )
       (LetStmt
-        (TypedIdentifier :mut false
+        (IdentPattern :mut false
           (Identifier "b")
-          (NamedType "Vec"
-            (TypeArgList
-              (DynType
-                (NamedType "Shape")
-              )
+        )
+        (NamedType "Vec"
+          (TypeArgList
+            (DynType
+              (NamedType "Shape")
             )
           )
         )
         (Identifier "shapes")
       )
       (LetStmt
-        (TypedIdentifier :mut false
+        (IdentPattern :mut false
           (Identifier "c")
-          (TupleType
-            (DynType
-              (NamedType "Shape")
-            )
-            (NamedType "i32")
+        )
+        (TupleType
+          (DynType
+            (NamedType "Shape")
           )
+          (NamedType "i32")
         )
         (Tuple
           (Identifier "shape")
@@ -63,12 +63,12 @@ func demo(shape: dyn Shape) -> dyn Shape {
         )
       )
       (LetStmt
-        (TypedIdentifier :mut false
+        (IdentPattern :mut false
           (Identifier "d")
-          (RefType :mut false
-            (DynType
-              (NamedType "Shape")
-            )
+        )
+        (RefType :mut false
+          (DynType
+            (NamedType "Shape")
           )
         )
         (BorrowExpr :mut false
