@@ -11,6 +11,7 @@ func main() {
 
     let res = q * 10 + r where [(q, r) = divmod(a, b)];
     let dot = x * u + y * v where [(x, y) = p1, (u, v) = p2,];
+    let typed_where = a + b where [(a, b): (i32, i32) = (1, 2), c: i64 = 3];
     let wrapped = (a + b where [(a, b) = p]) * 2;
     let empty_where = x where [];
 
@@ -176,6 +177,44 @@ func main() {
                 )
               )
               (Identifier "p2")
+            )
+          )
+        )
+      )
+      (LetStmt
+        (IdentPattern :mut false
+          (Identifier "typed_where")
+        )
+        (WhereExpr
+          (BinaryExpr :op "+"
+            (Identifier "a")
+            (Identifier "b")
+          )
+          (BindingList
+            (Binding
+              (TuplePattern
+                (IdentPattern :mut false
+                  (Identifier "a")
+                )
+                (IdentPattern :mut false
+                  (Identifier "b")
+                )
+              )
+              (TupleType
+                (NamedType "i32")
+                (NamedType "i32")
+              )
+              (Tuple
+                (Integer 1)
+                (Integer 2)
+              )
+            )
+            (Binding
+              (IdentPattern :mut false
+                (Identifier "c")
+              )
+              (NamedType "i64")
+              (Integer 3)
             )
           )
         )

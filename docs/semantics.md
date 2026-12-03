@@ -1,6 +1,6 @@
 # Zenith Language Semantics
 
-**Last updated:** 2026-12-01
+**Last updated:** 2026-12-03
 
 ---
 
@@ -71,7 +71,7 @@ All binary operators require both operands to have the **exact same type** (no i
 
 **Primitive cast (`expr as T`) rules:**
 - **Allowed:** `T -> T`, `numeric <-> numeric`, `bool <-> integer`.
-- **Disallowed:** `float <-> bool`, and any cast involving `unit` (`CoerceFailure`).
+- **Disallowed:** `float <-> bool`, any cast involving `unit`, and any cast involving tuples (`CoerceFailure`).
 
 **Phase 3 runtime arithmetic & conversion semantics:**
 - **Integer overflow:** Two's complement **wrapping** for `+`, `-`, `*`, and unary `-`.
@@ -120,14 +120,28 @@ All binary operators require both operands to have the **exact same type** (no i
 
 ### 2.8 Tuples, Patterns & `where` Expressions (Phase 3.5)
 
-- **Value representation:** A tuple `(T1, T2, ...)` is a flattened value type occupying $\sum \text{slots}(T_i)$ consecutive registers (`unit` = 0 slots, scalar = 1 slot). Tuples have deep copy semantics and no identity.
-- **1-tuple symmetry:** Both `(expr)` and `(T)` are grouping; `(expr,)` and `(T,)` denote a 1-element tuple.
-- **Destructuring only (no numeric `.0` access):** Tuple elements are extracted by pattern matching via `let` destructuring or `where [...]` expressions, enforcing meaningful names at use sites.
-  - `let (q, r) = divmod(10, 3);` — supports per-binding `mut`, `_` wildcard, nested tuple patterns, and an outer type annotation `let (a, b): (i64, f64) = ...;`.
-- **`where [...]` expressions:**
-  - Syntax: `expr where [pattern = value, ...]`.
-  - Bindings are immutable local aliases scoped strictly to `expr` (not `AssignStmt`, not a statement block).
-  - **Evaluation order (explicit):** All bindings in `[...]` are evaluated left-to-right **before** `expr` is evaluated.
+#### Tuples
+- **Opaque representation (no ABI / layout guarantee):** Unlike `struct` (which is byte-identical to native ABI), a tuple `(T1, T2, ...)` makes **no memory-layout or ABI guarantee**. The compiler and VM have full control over its physical representation (in Phase 3.5, flattened into $\sum \text{slots}(T_i)$ consecutive registers, where `unit` = 0 slots and scalar = 1 slot). Tuples have deep copy semantics and no identity.
+- **No casting or reshaping:** `as` casts and structural reinterpretation on tuples are forbidden (e.g., `((i64, i64), i64)` cannot be cast to `(i64, i64, i64)` or to a struct). Tuple type equality is strictly structural (same arity and matching element types at every nesting level). Equality (`==`, `!=`) and ordering operators are not supported on tuples in Phase 3.5.
+- **Value-level immutability (no `.0` indexing):** Tuple elements cannot be indexed directly or mutated in place, and no implicit reference to an element can be taken. A `mut` variable holding a tuple can only be rebound as a whole (`t = (3, 4);`). Elements are extracted solely by pattern matching.
+- **1-tuple symmetry:** `()` is `unit` (expression/type only); `(expr)` / `(T)` / `(p)` is grouping; `(expr,)` / `(T,)` / `(p,)` denotes a 1-element tuple.
+
+#### Patterns
+- **First-class definition:** A pattern is a structural template — the syntactic dual of a value constructor — that performs three roles without converting types or creating implicit references:
+  1. **Matching:** verifies that a value conforms to the described shape (or value).
+  2. **Destructuring:** unpacks sub-values according to structure while preserving their original types.
+  3. **Binding:** introduces statically typed **value bindings** into the current scope using value semantics (copy/move). Attaching `mut` in `let` turns a binding into a mutable variable (writable storage location).
+- **Irrefutable vs. Refutable:** `let` and `where` accept only *irrefutable patterns* (`IdentPattern`, `Wildcard`, `TuplePattern`) that always match any value of the target type. *Refutable patterns* (literals, enum/struct variants) belong to `match` (Phase 4).
+- **Wildcard `_`:** Evaluates the RHS completely (preserving side effects), discards the value, introduces no symbol (so `let (_, _) = (1, 2);` is valid), and cannot take `mut`.
+- **Empty tuple `()` vs. Pattern:** `let () = noop();` is rejected by the parser; discard `unit` values with `let _ = noop();` or a bare call statement `noop();`.
+- **Duplicate bindings:** Binding the same identifier more than once in the same pattern (`let (a, a) = (1, 2);`) or the same `where [...]` list (`where [a = 1, a = 2]`) is a compile error (`RedeclaredIdentifier`).
+
+#### `where [...]` Expressions
+- **Syntax:** `expr where [pattern (: type)? = value, ...]` (non-associative; chained `where` requires parentheses).
+- **Semantics:** Introduces a child scope strictly for `expr`, behaving like immutable `let` bindings. Each binding has a single static `CTType` (inferred from RHS or pinned via `: type`), is evaluated once, and forbids `mut`. Because bindings are immutable value bindings, the compiler is free to elide copies (reusing rvalue temp slots or immutable lvalue slots) without changing observable behavior.
+- **Evaluation order & sequential visibility:** Bindings are evaluated left-to-right **before** `expr`; later bindings may reference earlier bindings in the same `[...]` (e.g., `a + b where [a = 1, b = a + 1]`).
+- **Scoping:** Shadowing outer-scope names is allowed (consistent with nested block scopes); duplicate names within the same `where [...]` report `RedeclaredIdentifier`.
+- **Empty `where []`:** Syntactically accepted and treated as a no-op by the type checker and code generator.
 
 ---
 
@@ -137,7 +151,7 @@ All binary operators require both operands to have the **exact same type** (no i
 
 | Tier | Storage | Used for | GC scan |
 |---|---|---|---|
-| Register | `Value[256]` per frame | Scalars, small structs | No |
+| Register | `Value[256]` per frame | Scalars, tuples, small structs | No |
 | Arena | Frame-local byte buffer | Structs > 32B, escape | No |
 | GC heap | VM-managed | Arrays, strings, objects | Yes |
 
@@ -296,7 +310,7 @@ Any of `BlockExpr`, `IfExpr`, `ForExpr` can be labeled:
 
 ### 5.1 Register window convention
 
-- **Arguments:** caller places at `regs[a..a+N-1]`, where `N = callee.NumParams`.
+- **Arguments:** caller places at `regs[a..a+N-1]`, where `N` is the total parameter register slot count (1 slot per scalar, $\sum$ element slots per tuple).
 - **Return values:** callee places at `regs[0..M-1]`, which aliases `caller.regs[a..a+M-1]` via register window overlap (`Return a, count, 0` copies `regs[a..a+count-1]` to `regs[0..count-1]` before popping the frame).
 - **Caller reserves** `max(N, M)` consecutive registers starting at `a`.
 
@@ -532,7 +546,7 @@ On a trap, `Executor::Execute()` halts immediately, returns `false`, and stores 
 ## 12. Open Questions (non-blocking for Phase 3)
 
 - **Class semantics:** inheritance, method dispatch, nullability — Phase 4 decision.
-- **Match patterns:** need `Pattern` node — Phase 4 decision.
+- **Match patterns:** refutable patterns (literals, enum/struct variants) & exhaustiveness checking — Phase 4 decision (`Pattern` AST foundation already implemented in Phase 3.5).
 - **Error handling:** Go-style multi-return vs `Result<T, E>` — Phase 3.5 decision.
 - **Trait syntax:** `trait Shape { ... }` — Phase 5 decision.
 - **Generic function:** `func id<T>(x: T) -> T` — Phase 5 decision.
@@ -556,10 +570,16 @@ These must never be violated:
 9. **Module is immutable after `Freeze()`** — safe to share.
 10. **Type consistency at merge points** — every path carries the same type.
 11. **No diverging value expressions** — value-producing expressions (`if`, `match`, `where`, `let` RHS) must yield values on all branches; control jumps stay at statement level.
+12. **Opaque tuple layout** — tuples make no ABI/layout guarantee and forbid `as` casts or structural reshaping.
 
 ---
 
 ## 14. Changelog
+
+### 2026-12-03
+- Formalized **Pattern** as a first-class language concept (structural template: matching, destructuring, value binding; irrefutable vs. refutable; `_` wildcard and duplicate-binding rules).
+- Locked **Tuple** semantics: opaque compiler/VM-controlled representation (no ABI/layout guarantee), forbidden `as` cast/reshape, value-level immutability, and no `==`/`!=` in Phase 3.5.
+- Updated **`where [...]`** to support optional type annotations (`pattern (: type)? = expr`), sequential left-to-right visibility, outer-scope shadowing, and no-op empty `where []`.
 
 ### 2026-12-01
 - Documented Phase 3.5 **All-paths return** check (`reachable` state machine in `TypeChecker`) and the **non-diverging value expressions** design invariant.

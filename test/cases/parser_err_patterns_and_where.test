@@ -5,6 +5,7 @@ func main() {
     let a = x where [mut y = 1];
     let b = x where [y = 1] where [z = 2];
     let c = x where y = 1;
+    let d = x where [a: i32];
 }
 // === EXPECTED ERRORS ===
 2:10 Empty tuple pattern '()' is not allowed
@@ -12,3 +13,4 @@ func main() {
 4:22 'mut' is not allowed in this pattern
 5:29 Chained 'where' clauses are not allowed; wrap the expression in parentheses
 6:21 Expected '[' after 'where'
+7:28 Expected '=' in where binding

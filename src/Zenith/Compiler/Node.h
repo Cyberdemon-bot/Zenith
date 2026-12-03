@@ -105,7 +105,7 @@ namespace Zenith {
             struct { uint32_t name, fields; }                   struct_init;
             struct { uint32_t name, value; }                    field_init;
             struct { uint32_t expr, bindings; }                 where_expr;
-            struct { uint32_t pattern, value; }                 binding;
+            struct { uint32_t pattern, type, value; }           binding;
             struct { uint32_t target, member; }                 access;
             struct { uint32_t callee, args; }                   call;
             struct { uint32_t label, body; }                    labeled;

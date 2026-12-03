@@ -82,15 +82,21 @@ let (x, y): (i64, f64) = (1, 2.5);
 ```
 
 ### Patterns
-Patterns bind or destructure runtime values in `let` statements and `where` clauses (and `match` in Phase 4+). In `where` clauses, patterns are always immutable (`mut` is not permitted).
+Patterns are structural templates (the syntactic dual of value constructors) that match, destructure, and bind values in `let` statements and `where` clauses (and `match` in Phase 4+).
 
 ```ebnf
 pattern          := "mut"? IDENT
                   | "_"
+                  | "(" pattern ")"                                     (* grouping *)
                   | tuple_pattern
 
-tuple_pattern    := "(" pattern ( "," pattern )* ","? ")"
+tuple_pattern    := "(" pattern "," ( pattern ( "," pattern )* ","? )? ")"
 ```
+
+*Notes:*
+* `()` is not a valid pattern; use `_` to discard `unit` values.
+* `mut` is only permitted on `IDENT` inside `let` statements; it is disallowed on `_` and anywhere inside `where` bindings.
+* Optional type annotations are placed outside the pattern (`let pattern: Type = expr;`, `where [pattern: Type = expr]`), never nested inside `tuple_pattern`.
 
 ### Control Statements
 `break` and `continue` can optionally specify a target label to break out of or continue an outer enclosing loop (or labeled block for `break`). `break` can also optionally return an expression value, while `continue` takes no value and must be terminated immediately by `;`. When the label is omitted, they apply to the innermost enclosing loop.
@@ -282,7 +288,7 @@ infix_op         := "where" "[" binding_list? "]"     (* scoped local bindings *
                   | "[" expr "]"                      (* index *)
 
 binding_list     := binding ( "," binding )* ","?
-binding          := pattern "=" expr
+binding          := pattern ( ":" type_annotation )? "=" expr
 
 arg_list         := expr ( "," expr )* ","?
 
@@ -294,10 +300,15 @@ binop            := "or"
                   | "*"  | "/"  | "%"
 ```
 
+*Notes (`where`):*
+* `where` is non-associative: chained `expr where [...] where [...]` requires parentheses.
+* An empty binding list (`expr where []`) is syntactically accepted and treated as a no-op.
+
 *Example (`where`):*
 ```zenith
 return q * 10 + r where [(q, r) = divmod(a, b)];
 let dot = x * u + y * v where [(x, y) = p1, (u, v) = p2];
+let scaled = a + b where [(a, b): (i32, i32) = (1, 2)];
 ```
 
 ---

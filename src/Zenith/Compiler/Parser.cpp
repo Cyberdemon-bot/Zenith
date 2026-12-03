@@ -279,15 +279,24 @@ namespace Zenith {
         uint32_t pattern = ParsePattern(false);
         if (pattern == ERROR_NODE) return ERROR_NODE;
 
+        uint32_t type_annot = ERROR_NODE;
+        if (CurrTokenIs(TokenType::COLON))
+        {
+            NextToken();
+            type_annot = ParseTypeAnnotation();
+            if (type_annot == ERROR_NODE) return ERROR_NODE;
+        }
+
+        uint32_t ref_node = (type_annot != ERROR_NODE) ? type_annot : pattern;
         if (!CurrTokenIs(TokenType::EQ))
-            return AddError("Expected '=' in where binding", pattern);
+            return AddError("Expected '=' in where binding", ref_node);
         NextToken(); // consume '='
 
         uint32_t value = ParseExpr(PrecedenceType::P_LOWEST);
         if (value == ERROR_NODE) return ERROR_NODE;
 
         return PushNode(NodeType::Binding, GetNode(pattern).start_token, GetNode(value).end_token,
-            { .binding = { .pattern = pattern, .value = value } });
+            { .binding = { .pattern = pattern, .type = type_annot, .value = value } });
     }
 
     uint32_t Parser::ParsePattern(bool allow_mut)

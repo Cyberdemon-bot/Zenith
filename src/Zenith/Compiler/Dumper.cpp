@@ -358,6 +358,7 @@ namespace Zenith {
                 case NodeType::Binding:
                     append_type_attr();
                     print_child(node.data.binding.pattern);
+                    print_child(node.data.binding.type);
                     print_child(node.data.binding.value);
                     break;
                 case NodeType::BreakStmt:
