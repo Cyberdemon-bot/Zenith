@@ -1,6 +1,6 @@
 # Zenith Language Semantics
 
-**Last updated:** 2026-12-03
+**Last updated:** 2026-12-08
 
 ---
 
@@ -73,6 +73,10 @@ All binary operators require both operands to have the **exact same type** (no i
 - **Allowed:** `T -> T`, `numeric <-> numeric`, `bool <-> integer`.
 - **Disallowed:** `float <-> bool`, any cast involving `unit`, and any cast involving tuples (`CoerceFailure`).
 
+**Compound assignment (`+=`, `-=`, `*=`, `/=`, `%=`) rules:**
+- Statement-only (not expressions); target must be mutable (`mut`).
+- Enforces the exact same operand compatibility as the underlying binary operator (`+`, `-`, `*`, `/`, `%`): `bool`, `tuple`, `unit`, and `f64 %=` report `OperandTypeMismatch`; applies small-integer wrapping truncation and division/remainder runtime traps.
+
 **Phase 3 runtime arithmetic & conversion semantics:**
 - **Integer overflow:** Two's complement **wrapping** for `+`, `-`, `*`, and unary `-`.
 - **Small integers (`i8`, `i16`, `u8`, `u16`):** Stored in 32-bit register slots (zero-extended to 64-bit `Value`) and truncated via wrapping `CastKind::TruncI8/I16/U8/U16`.
@@ -131,7 +135,7 @@ All binary operators require both operands to have the **exact same type** (no i
   1. **Matching:** verifies that a value conforms to the described shape (or value).
   2. **Destructuring:** unpacks sub-values according to structure while preserving their original types.
   3. **Binding:** introduces statically typed **value bindings** into the current scope using value semantics (copy/move). Attaching `mut` in `let` turns a binding into a mutable variable (writable storage location).
-- **Irrefutable vs. Refutable:** `let` and `where` accept only *irrefutable patterns* (`IdentPattern`, `Wildcard`, `TuplePattern`) that always match any value of the target type. *Refutable patterns* (literals, enum/struct variants) belong to `match` (Phase 4).
+- **Irrefutable vs. Refutable:** `let` and `where` accept only *irrefutable patterns* (`IdentPattern`, `Wildcard`, `TuplePattern`) that always match any value of the target type. *Refutable patterns* (literals, enum/struct variants) belong to `match` (Phase 4). Unpacking a non-tuple or wrong-arity tuple with a `TuplePattern` reports `PatternMismatch` (`E0237`).
 - **Wildcard `_`:** Evaluates the RHS completely (preserving side effects), discards the value, introduces no symbol (so `let (_, _) = (1, 2);` is valid), and cannot take `mut`.
 - **Empty tuple `()` vs. Pattern:** `let () = noop();` is rejected by the parser; discard `unit` values with `let _ = noop();` or a bare call statement `noop();`.
 - **Duplicate bindings:** Binding the same identifier more than once in the same pattern (`let (a, a) = (1, 2);`) or the same `where [...]` list (`where [a = 1, a = 2]`) is a compile error (`RedeclaredIdentifier`).
@@ -437,9 +441,9 @@ func fast_hash(data: &[u8]) -> u64 { ... }
 Source
   ↓ [Lexer + Parser]    immutable flat DOD AST (AstView)
 AST
-  ↓ [TypeChecker]       signature collection, bidirectional check + ConstraintSolver, break/scope validation
+  ↓ [TypeChecker]       signature collection, TypeTable interning, bidirectional check + ConstraintSolver, break/scope validation
 TypedAstView
-  ↓ [CodeGen]           single-pass tree-walker (handles arrow if / else-if directly)
+  ↓ [CodeGen]           single-pass tree-walker (multi-slot tuples, TuplePattern, WhereExpr, compound assignment, arrow if / else-if)
 Frozen Module (Bytecode)
 ```
 
@@ -449,13 +453,14 @@ Frozen Module (Bytecode)
 
 ### 9.2 Register allocator
 
-- **2-tier LIFO stack** — `m_LocalTop` (parameters and local variables scoped by block depth) + `m_RegTop` (short-lived expression temporaries freed immediately after use), tracking `m_MaxRegs`.
-- Destination-driven `CompileExpr(node, dst)` avoids redundant `Mov` instructions.
-- Max 255 registers per function (`RegisterOverflow` if exceeded).
+- **2-tier LIFO stack with `ScopeFrame` watermarks** — `local_top` (parameters and local variables scoped by block/expression depth, saved as `{local_top, reg_top}` per scope so scoped expressions like `WhereExpr` embedded in larger expressions never clobber live temps) + `reg_top` (expression temporaries freed via `TempGuard`), tracking `max_regs`.
+- **Multi-slot allocation & copy:** `AllocLocal`/`AllocTemp` reserve `TypeTable::SlotCount(type)` contiguous slots (`0` for `unit` or `((), ())`). `EmitCopy` emits `Opcode::Mov` for 1 slot and `Opcode::MovN` for $\ge 2$ slots.
+- Destination-driven `CompileExpr(node, dst)` avoids redundant copies.
+- Max 255 registers per function (`RegisterOverflow` if exceeded; `INVALID_REG = 255`).
 
 ### 9.3 Metadata preservation (Deferred to Phase 3.5 / 4+)
 
-Not emitted in Phase 3's 28-byte `Proto`. Planned for Phase 3.5 / 4+ debugging and optimization:
+Not emitted in the current 24-byte `Proto`. Planned for Phase 3.5 / 4+ debugging and optimization:
 - **Line map** (pc → source line)
 - **Loop metadata** (range, header, exit)
 - **Variable bindings** (name → register per pc range)
@@ -464,17 +469,18 @@ Not emitted in Phase 3's 28-byte `Proto`. Planned for Phase 3.5 / 4+ debugging a
 
 - Register-based Three-Address Code (TAC), **not SSA** (registers can be reassigned).
 - 32-bit instruction: 8-bit dispatch slot (`0..255`), 24-bit operands (`iNone`, `iABC`, `iABx`, `iAsBx`, `iAx`).
-- **57 / 256 dispatch slots** currently used across 24 opcodes:
+- **58 / 256 dispatch slots** currently used across **25 opcodes** (see [vm.md](vm.md) for the full ISA spec):
   - **Slot Aliasing:** `I32→U32`, `I64→U64`, `REF→U64` on `Add`, `Sub`, `Mul`, `Eq`, `Ne`.
   - **Signed/Unsigned split:** `DivS`/`DivU`, `RemS`/`RemU`, `Lt`, `Le`, `Neg`.
   - **Floating-point:** `Div` (`F32`, `F64`), plus `F32`/`F64` variants on `Add`/`Sub`/`Mul`/`Neg`/`Eq`/`Ne`/`Lt`/`Le`.
+  - **Multi-slot register copy:** `Opcode::MovN` (`iABC`) performs overlap-safe directional copy of `c` consecutive slots (`regs[b..b+c-1] -> regs[a..a+c-1]`).
   - **Type conversions:** single-slot `Opcode::Cast` (`iABC`) with 25 `CastKind` sub-opcodes.
 - **32-bit zero-extension invariant:** `Value::SetAs<Type::I32/U32/F32>` zero-extends into `u64`. Because `LoadImm` sign-extends `int16_t` into `i64`, `CodeGen` only uses `LoadImm` for `i64` or non-negative `0..32767` values of `<= 32-bit` types (negative `i8`/`i16`/`i32` constants go through `LoadConst`).
 
 ### 9.5 Module & Proto
 
 - **Module** owns frozen bytecode, constant pool buffers, and single-assignment `EntryProto` (`SetEntry`/`GetEntry`/`HasEntry`).
-- **Proto** is pure metadata (28 bytes): code/const offsets & counts, `FirstChild`/`ChildCount`, `NumParams`, `NumReturn`, `MaxRegs`.
+- **Proto** is pure metadata (24 bytes): code/const offsets & counts, `FirstChild`/`ChildCount`, `NumParams`, `MaxRegs`, `NumReturn`.
 - **Module is immutable after `Freeze()`** — safe to share across `State` instances and threads.
 
 ---
@@ -496,7 +502,7 @@ The VM enforces runtime safety traps without crashing the host process:
 - `CallStackOverflow` — call frame depth limit exceeded.
 - `RegisterStackOverflow` — register stack capacity exceeded.
 
-On a trap, `Executor::Execute()` halts immediately, returns `false`, and stores an 8-byte `RuntimeError` (`code`, `ip`) in `State`.
+On a trap, `Executor::Execute()` halts immediately, returns `false`, and stores an 8-byte `RuntimeError` (`code`, `proto_id`, `pc`) in `State`.
 
 ---
 
@@ -575,6 +581,11 @@ These must never be violated:
 ---
 
 ## 14. Changelog
+
+### 2026-12-08
+- Completed Phase 3.5 **Tuples, Patterns, `where [...]` & Multi-Return** end-to-end across `TypeTable`, `ConstraintSolver` (`HasUnresolvedVar`, `PoisonVars`, watermarked `Resolve`), `TypeChecker` (`PatternMismatch`), `CodeGen` (`ScopeFrame` live-temp safety, multi-slot `AllocLocal`/`AllocTemp`, `EmitCopy`, `BindPattern`, `CompileTuple`, `CompileWhere`), and multi-return `Call`/`Return`.
+- Added VM `Opcode::MovN` (58 / 256 dispatch slots across 25 opcodes), in-order prefix operand extraction (`Instruction::Extract<F, N>` + `ZN_EXTRACT`), and standalone VM ISA spec ([docs/vm.md](vm.md)).
+- Added statement-only **arithmetic compound assignment** (`+=`, `-=`, `*=`, `/=`, `%=`) across Lexer, Parser, TypeChecker, and CodeGen.
 
 ### 2026-12-03
 - Formalized **Pattern** as a first-class language concept (structural template: matching, destructuring, value binding; irrefutable vs. refutable; `_` wildcard and duplicate-binding rules).

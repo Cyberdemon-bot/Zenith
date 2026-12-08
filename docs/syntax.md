@@ -1,5 +1,7 @@
 # Zenith Language Syntax Specification
 
+**Last updated:** 2026-12-08
+
 This document describes the concrete grammar and syntax of the Zenith programming language as implemented in the compiler parser.
 
 ---
@@ -119,7 +121,7 @@ continue 'loop;
 ```
 
 ### Assignments
-Assignment targets must be identifiers, field accesses, index expressions, or dereferences.
+Assignment and compound assignment (`+=`, `-=`, `*=`, `/=`, `%=`) are statements only (not expressions). Targets must be identifiers, field accesses, index expressions, or dereferences.
 
 ```ebnf
 assign_stmt      := assign_target assign_op expr ";"

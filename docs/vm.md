@@ -1,5 +1,7 @@
 # Zenith Virtual Machine & Bytecode ISA Specification
 
+**Last updated:** 2026-12-08
+
 This document describes the architecture, binary instruction encoding, execution semantics, calling convention, runtime traps, and text assembly syntax of the Zenith VM.
 
 ---
@@ -69,6 +71,9 @@ Every instruction is a fixed **32-bit word**:
 | `iABx` | `slot(8) \| a(8) \| Bx(16)` | 8-bit `a`, unsigned 16-bit `Bx` |
 | `iAsBx` | `slot(8) \| a(8) \| sBx(16)` | 8-bit `a`, signed 16-bit `sBx` (`int16_t`) |
 | `iAx` | `slot(8) \| Ax(24)` | Unsigned 24-bit `Ax` |
+
+### In-Order Prefix Operand Extraction (`Instruction::Extract`)
+`Instruction::Extract<F, N = FormatArity<F>()>()` slices only the leading `N` operands of format `F` in order at compile time (`std::index_sequence<N>`). In `Executor.cpp`, `ZN_EXTRACT(fmt, ...)` uses this to bind only the prefix operands used by each handler (e.g., `ZN_EXTRACT(iABC, a, b)` for `Mov`, `Neg`, `LNot`, and `Return`).
 
 ### Slot Aliasing (`SLOT_ALIASES`)
 Typed opcodes store one specialized handler per variant in `STEP_TABLE`. Integer two's-complement operations and pointer equality share handlers via compile-time slot aliasing:
