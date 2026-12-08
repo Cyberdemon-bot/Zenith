@@ -241,7 +241,17 @@ namespace Zenith {
                 const auto& as = n.data.assign;
                 const LocalVar* var = FindLocal(GetName(as.target));
                 ZN_CORE_ASSERT(var != nullptr, "Undefined local variable");
-                CompileExpr(as.value, (SlotCount(var->type) == 0) ? uint8_t(0) : var->reg);
+                if (as.is_compound)
+                {
+                    TempGuard guard(m_Context.reg_top);
+                    uint8_t rhs = CompileOperand(as.value);
+                    if (m_Func.failed) return;
+                    EmitBinaryOp(as.op, var->type, var->reg, var->reg, rhs);
+                }
+                else
+                {
+                    CompileExpr(as.value, (SlotCount(var->type) == 0) ? uint8_t(0) : var->reg);
+                }
                 break;
             }
             case NodeType::ReturnStmt:
@@ -604,6 +614,43 @@ namespace Zenith {
         }
     }
 
+    void CodeGen::EmitBinaryOp(Operator op, CTType op_ct, uint8_t dst, uint8_t lhs, uint8_t rhs)
+    {
+        Type vm_ty = ToVMType(op_ct);
+        Opcode vm_op = Opcode::Add;
+        bool is_arith = true;
+
+        switch (op)
+        {
+            case Operator::Add: vm_op = Opcode::Add; break;
+            case Operator::Sub: vm_op = Opcode::Sub; break;
+            case Operator::Mul: vm_op = Opcode::Mul; break;
+            case Operator::Div:
+                vm_op = Utils::IsFloat(op_ct)
+                      ? Opcode::Div
+                      : (Utils::IsSignedInteger(op_ct) ? Opcode::DivS : Opcode::DivU);
+                break;
+            case Operator::Mod:
+                vm_op = Utils::IsSignedInteger(op_ct) ? Opcode::RemS : Opcode::RemU;
+                break;
+
+            case Operator::Eq:  vm_op = Opcode::Eq; is_arith = false; break;
+            case Operator::Ne:  vm_op = Opcode::Ne; is_arith = false; break;
+            case Operator::Lt:  vm_op = Opcode::Lt; is_arith = false; break;
+            case Operator::Lte: vm_op = Opcode::Le; is_arith = false; break;
+            case Operator::Gt:  vm_op = Opcode::Lt; std::swap(lhs, rhs); is_arith = false; break;
+            case Operator::Gte: vm_op = Opcode::Le; std::swap(lhs, rhs); is_arith = false; break;
+
+            default: ZN_CORE_ASSERT(false, "Unexpected binary operator"); return;
+        }
+
+        m_Builder.CommitInstruction(
+            Instruction::Make<Format::iABC>(vm_op, vm_ty, dst, lhs, rhs));
+
+        if (is_arith)
+            EmitTruncIfNeeded(dst, op_ct);
+    }
+
     void CodeGen::CompileBinary(uint32_t node, uint8_t dst)
     {
         const auto& bin = GetNode(node).data.binary;
@@ -630,40 +677,7 @@ namespace Zenith {
         uint8_t rhs = CompileOperand(bin.rhs);
         if (m_Func.failed) return;
 
-        CTType op_ct = TypeOf(bin.lhs);
-        Type vm_ty = ToVMType(op_ct);
-        Opcode op = Opcode::Add;
-        bool is_arith = true;
-
-        switch (bin.op)
-        {
-            case Operator::Add: op = Opcode::Add; break;
-            case Operator::Sub: op = Opcode::Sub; break;
-            case Operator::Mul: op = Opcode::Mul; break;
-            case Operator::Div:
-                op = Utils::IsFloat(op_ct)
-                   ? Opcode::Div
-                   : (Utils::IsSignedInteger(op_ct) ? Opcode::DivS : Opcode::DivU);
-                break;
-            case Operator::Mod:
-                op = Utils::IsSignedInteger(op_ct) ? Opcode::RemS : Opcode::RemU;
-                break;
-
-            case Operator::Eq:  op = Opcode::Eq; is_arith = false; break;
-            case Operator::Ne:  op = Opcode::Ne; is_arith = false; break;
-            case Operator::Lt:  op = Opcode::Lt; is_arith = false; break;
-            case Operator::Lte: op = Opcode::Le; is_arith = false; break;
-            case Operator::Gt:  op = Opcode::Lt; std::swap(lhs, rhs); is_arith = false; break;
-            case Operator::Gte: op = Opcode::Le; std::swap(lhs, rhs); is_arith = false; break;
-
-            default: ZN_CORE_ASSERT(false, "Unexpected binary operator"); return;
-        }
-
-        m_Builder.CommitInstruction(
-            Instruction::Make<Format::iABC>(op, vm_ty, dst, lhs, rhs));
-
-        if (is_arith)
-            EmitTruncIfNeeded(dst, op_ct);
+        EmitBinaryOp(bin.op, TypeOf(bin.lhs), dst, lhs, rhs);
     }
 
     uint8_t CodeGen::CompileOperand(uint32_t expr)

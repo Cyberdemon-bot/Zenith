@@ -120,7 +120,7 @@ namespace Zenith {
             struct { uint32_t sign, body; uint8_t is_pub; }     func_decl;
             struct { uint32_t name, fields; uint8_t is_pub; }   struct_decl;
             struct { uint32_t pattern, type, value; }           let;
-            struct { uint32_t target, value; }                  assign;
+            struct { uint32_t target, value; Operator op; uint8_t is_compound; } assign;
 
             struct { uint32_t pattern, guard, body; }           match_arm;
 

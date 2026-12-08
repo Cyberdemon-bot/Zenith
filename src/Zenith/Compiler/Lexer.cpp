@@ -101,7 +101,16 @@ namespace Zenith {
             case '[': ReadChar(); return NewToken(TokenType::LBRACKET,  GetLil(startPos), startPos); 
             case ']': ReadChar(); return NewToken(TokenType::RBRACKET,  GetLil(startPos), startPos); 
 
-            case '+': ReadChar(); return NewToken(TokenType::PLUS,      GetLil(startPos), startPos); 
+            case '+':
+            {
+                if (PeekChar() == '=')
+                {
+                    ReadChar(); ReadChar();
+                    return NewToken(TokenType::PLUS_EQ, GetLil(startPos), startPos);
+                }
+                ReadChar();
+                return NewToken(TokenType::PLUS, GetLil(startPos), startPos);
+            }
             case '-':
             {
                 if (PeekChar() == '>')
@@ -109,16 +118,44 @@ namespace Zenith {
                     ReadChar(); ReadChar();
                     return NewToken(TokenType::ARROW, GetLil(startPos), startPos);
                 }
+                if (PeekChar() == '=')
+                {
+                    ReadChar(); ReadChar();
+                    return NewToken(TokenType::MINUS_EQ, GetLil(startPos), startPos);
+                }
                 ReadChar();
                 return NewToken(TokenType::MINUS, GetLil(startPos), startPos);
             }
             case '*':
             {
+                if (PeekChar() == '=')
+                {
+                    ReadChar(); ReadChar();
+                    return NewToken(TokenType::ASTERISK_EQ, GetLil(startPos), startPos);
+                }
                 ReadChar();
                 return NewToken(TokenType::ASTERISK, GetLil(startPos), startPos);
             }
-            case '/': ReadChar(); return NewToken(TokenType::SLASH,     GetLil(startPos), startPos); 
-            case '%': ReadChar(); return NewToken(TokenType::MODULUS,   GetLil(startPos), startPos); 
+            case '/':
+            {
+                if (PeekChar() == '=')
+                {
+                    ReadChar(); ReadChar();
+                    return NewToken(TokenType::SLASH_EQ, GetLil(startPos), startPos);
+                }
+                ReadChar();
+                return NewToken(TokenType::SLASH, GetLil(startPos), startPos);
+            }
+            case '%':
+            {
+                if (PeekChar() == '=')
+                {
+                    ReadChar(); ReadChar();
+                    return NewToken(TokenType::MODULUS_EQ, GetLil(startPos), startPos);
+                }
+                ReadChar();
+                return NewToken(TokenType::MODULUS, GetLil(startPos), startPos);
+            }
             
             case '=':
             {

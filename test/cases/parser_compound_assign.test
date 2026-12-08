@@ -1,0 +1,65 @@
+// === INPUT: SOURCE ===
+func demo() {
+    a += 1;
+    b -= 2 + 3;
+    c *= 4;
+    d /= 5;
+    e %= 6;
+    point.x += 10;
+    items[0] -= 1;
+    *ptr *= 2;
+}
+// === EXPECTED AST ===
+(Program
+  (FuncDecl
+    (FuncSign
+      (Identifier "demo")
+      (ArgList)
+    )
+    (BlockExpr
+      (AssignStmt :op "+="
+        (Identifier "a")
+        (Integer 1)
+      )
+      (AssignStmt :op "-="
+        (Identifier "b")
+        (BinaryExpr :op "+"
+          (Integer 2)
+          (Integer 3)
+        )
+      )
+      (AssignStmt :op "*="
+        (Identifier "c")
+        (Integer 4)
+      )
+      (AssignStmt :op "/="
+        (Identifier "d")
+        (Integer 5)
+      )
+      (AssignStmt :op "%="
+        (Identifier "e")
+        (Integer 6)
+      )
+      (AssignStmt :op "+="
+        (FieldAccess
+          (Identifier "point")
+          (Identifier "x")
+        )
+        (Integer 10)
+      )
+      (AssignStmt :op "-="
+        (IndexExpr
+          (Identifier "items")
+          (Integer 0)
+        )
+        (Integer 1)
+      )
+      (AssignStmt :op "*="
+        (DerefExpr
+          (Identifier "ptr")
+        )
+        (Integer 2)
+      )
+    )
+  )
+)

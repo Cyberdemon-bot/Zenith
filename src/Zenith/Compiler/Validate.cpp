@@ -694,6 +694,17 @@ namespace Zenith {
                     AddError(target, { DiagType::ImmutableAssignment, name });
 
                 CTType val_type = ValidateExpr(value, symbol->type, DiagType::AssignTypeMismatch);
+                if (n.data.assign.is_compound && symbol->type != CTType::Error() && val_type != CTType::Error())
+                {
+                    m_Solver.Emit({
+                        .kind = Constraint::Kind::BinaryOp,
+                        .lhs = symbol->type,
+                        .rhs = val_type,
+                        .result = symbol->type,
+                        .op = n.data.assign.op,
+                        .diag = { .node = node, .token = n.start_token, .diag = DiagType::AssignTypeMismatch }
+                    });
+                }
                 SetNodeType(target, symbol->type);
                 SetNodeType(node, (!symbol->is_mut || val_type == CTType::Error()) ? CTType::Error() : CTType::Unit());
                 break;

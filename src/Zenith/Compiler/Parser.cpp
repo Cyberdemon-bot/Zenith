@@ -25,6 +25,19 @@ namespace Zenith {
                 default:                  return Operator::Add;
             }
         }
+
+        constexpr bool TokenToCompoundOp(TokenType type, Operator& out) noexcept
+        {
+            switch (type)
+            {
+                case TokenType::PLUS_EQ:     out = Operator::Add; return true;
+                case TokenType::MINUS_EQ:    out = Operator::Sub; return true;
+                case TokenType::ASTERISK_EQ: out = Operator::Mul; return true;
+                case TokenType::SLASH_EQ:    out = Operator::Div; return true;
+                case TokenType::MODULUS_EQ:  out = Operator::Mod; return true;
+                default:                     return false;
+            }
+        }
     }
 
     Parser::Parser()
@@ -677,7 +690,12 @@ namespace Zenith {
         bool block_like = IsBlockLikeStart(GetCurrToken().type);
         uint32_t expr = block_like ? ParseBlockLikeExpr() : ParseExpr(PrecedenceType::P_LOWEST);
         if (expr == ERROR_NODE) return ERROR_NODE;
-        if (!block_like && CurrTokenIs(TokenType::EQ)) return ParseAssignStmt(expr);
+        if (!block_like)
+        {
+            Operator compound_op = Operator::Add;
+            if (CurrTokenIs(TokenType::EQ) || TokenToCompoundOp(GetCurrToken().type, compound_op))
+                return ParseAssignStmt(expr);
+        }
 
         if (!block_like && m_Nodes[expr].type != NodeType::CallExpr)
             return AddError("Expression is not valid as a statement; only calls can be used as statements", expr, ErrorScope::NodeStart, DiagType::InvalidStatement);
@@ -697,6 +715,8 @@ namespace Zenith {
         if (!IsAssignTarget(m_Nodes[lhs].type))
             return AddError("Invalid assignment target", lhs, ErrorScope::NodeStart, DiagType::InvalidStatement);
 
+        Operator op = Operator::Add;
+        uint8_t is_compound = TokenToCompoundOp(GetCurrToken().type, op) ? 1 : 0;
         NextToken();
         uint32_t rhs = ParseExpr(PrecedenceType::P_LOWEST);
         if (rhs == ERROR_NODE) return ERROR_NODE;
@@ -705,7 +725,7 @@ namespace Zenith {
 
         uint32_t start = GetNode(lhs).start_token, end = CurrToken(); NextToken();
         return PushNode(NodeType::AssignStmt, start, end,
-            { .assign = { .target = lhs, .value = rhs } });
+            { .assign = { .target = lhs, .value = rhs, .op = op, .is_compound = is_compound } });
     }
 
     uint32_t Parser::ParseLetStmt()

@@ -12,6 +12,7 @@ namespace Zenith {
         IDENT, INTEGER, DECIMAL, STRING, LABEL,
         // +      -         *      /        %    
         PLUS, MINUS, ASTERISK, SLASH, MODULUS,
+        PLUS_EQ, MINUS_EQ, ASTERISK_EQ, SLASH_EQ, MODULUS_EQ,
         EQ, LT, LTE, GT, GTE, EE, NE, // EE -> ==, NE -> !=
         BANG, QUESTION, AMPERSAND, DOT, // !, ?, &, .
         ARROW, FATARROW, // ->, =>
@@ -29,6 +30,7 @@ namespace Zenith {
         "IDENT", "INTEGER", "DECIMAL", "STRING", "LABEL",
 
         "PLUS", "MINUS", "ASTERISK", "SLASH", "MODULUS",
+        "PLUS_EQ", "MINUS_EQ", "ASTERISK_EQ", "SLASH_EQ", "MODULUS_EQ",
         "EQ", "LT", "LTE", "GT", "GTE", "EE", "NE",
         "BANG", "QUESTION", "AMPERSAND", "DOT", 
         "ARROW", "FATARROW",

@@ -122,15 +122,17 @@ continue 'loop;
 Assignment targets must be identifiers, field accesses, index expressions, or dereferences.
 
 ```ebnf
-assign_stmt      := assign_target "=" expr ";"
+assign_stmt      := assign_target assign_op expr ";"
+assign_op        := "=" | "+=" | "-=" | "*=" | "/=" | "%="
 assign_target    := IDENT | field_access | index_expr | deref_expr
 ```
 
 *Example:*
 ```zenith
 counter = counter + 1;
-point.x = 10;
-items[0] = 42;
+counter += 1;
+point.x -= 10;
+items[0] *= 2;
 *ptr = 100;
 ```
 

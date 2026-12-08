@@ -246,6 +246,8 @@ namespace Zenith {
                     print_child(node.data.binary.rhs);
                     break;
                 case NodeType::AssignStmt:
+                    if (node.data.assign.is_compound)
+                        out << " :op \"" << OperatorToString(node.data.assign.op) << "=\"";
                     append_type_attr();
                     print_child(node.data.assign.target);
                     print_child(node.data.assign.value);
