@@ -11,10 +11,13 @@
 #include <limits>
 #include <utility>
 
+#define ZN_NARGS_IMPL(_1, _2, _3, _4, N, ...) N
+#define ZN_NARGS(...) ZN_NARGS_IMPL(__VA_ARGS__, 4, 3, 2, 1)
+
 #define ZN_EXTRACT(fmt, ...)                                            \
     static_assert(fm == Format::fmt,                                    \
                   "opcode format mismatch: " #fmt " expected");         \
-    auto [__VA_ARGS__] = inst.Extract<Format::fmt>();
+    auto [__VA_ARGS__] = inst.Extract<Format::fmt, ZN_NARGS(__VA_ARGS__)>();
 
 #define ZN_TRAP(err_code)                                               \
     do { state->Trap(err_code, ip - 1); ZN_HALT(); } while (0)
@@ -81,8 +84,19 @@ namespace Zenith {
         }
         else if constexpr (op == Opcode::Mov)
         {
-            ZN_EXTRACT(iABC, a, b, c);
+            ZN_EXTRACT(iABC, a, b);
             regs[a].u64 = regs[b].u64;
+        }
+        else if constexpr (op == Opcode::MovN)
+        {
+            ZN_EXTRACT(iABC, a, b, c);
+            ZN_CORE_ASSERT(static_cast<uint16_t>(a) + c <= 256 &&
+                           static_cast<uint16_t>(b) + c <= 256,
+                           "MovN register range out of bounds");
+            if (a < b)
+                for (uint8_t i = 0; i < c; ++i) regs[a + i] = regs[b + i];
+            else if (a > b)
+                for (uint8_t i = c; i > 0; --i) regs[a + i - 1] = regs[b + i - 1];
         }
         else if constexpr (op == Opcode::Add)
         {
@@ -140,7 +154,7 @@ namespace Zenith {
         }
         else if constexpr (op == Opcode::Neg)
         {
-            ZN_EXTRACT(iABC, a, b, c);
+            ZN_EXTRACT(iABC, a, b);
             if constexpr (ty == Type::I32)
                 regs[a].SetAs<Type::U32>(0u - regs[b].GetAs<Type::U32>());
             else if constexpr (ty == Type::I64)
@@ -170,7 +184,7 @@ namespace Zenith {
         }
         else if constexpr (op == Opcode::LNot)
         {
-            ZN_EXTRACT(iABC, a, b, c);
+            ZN_EXTRACT(iABC, a, b);
             regs[a].u64 = (regs[b].u64 == 0) ? 1 : 0;
         }
         else if constexpr (op == Opcode::Cast)
@@ -235,7 +249,7 @@ namespace Zenith {
         }
         else if constexpr (op == Opcode::Return)
         {
-            ZN_EXTRACT(iABC, a, b, c);
+            ZN_EXTRACT(iABC, a, b);
             ZN_CORE_ASSERT(static_cast<uint16_t>(a) + b <= 256, "Return register range out of bounds");
             // Copy return values to callee R[0..b-1], which aliases caller R[call_a..call_a+b-1].
             if (b != 0 && a != 0)

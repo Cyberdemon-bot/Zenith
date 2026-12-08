@@ -1,6 +1,8 @@
 add_rules("mode.debug", "mode.release")
 set_warnings("all", "extra")
 
+add_rules("plugin.compile_commands.autoupdate", {outputdir = "build"})
+
 target("ZenithCore")
     set_kind("static")
     set_languages("cxx20")

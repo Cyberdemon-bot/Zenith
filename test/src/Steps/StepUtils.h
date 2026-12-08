@@ -17,7 +17,8 @@ namespace StepUtils {
 
     inline std::vector<ErrorInfo> CollectDiagnostics(
         Zenith::AstView ast,
-        std::span<const Zenith::Diagnostic> diagnostics)
+        std::span<const Zenith::Diagnostic> diagnostics,
+        const Zenith::TypeTable* types = nullptr)
     {
         std::vector<ErrorInfo> out;
         out.reserve(diagnostics.size());
@@ -32,7 +33,7 @@ namespace StepUtils {
                 line = ast.tokens[tok].line;
                 col = ast.tokens[tok].column;
             }
-            out.push_back({ line, col, Zenith::FormatDiagnostic(diag) });
+            out.push_back({ line, col, Zenith::FormatDiagnostic(diag, types) });
         }
         return out;
     }

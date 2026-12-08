@@ -1,0 +1,291 @@
+// === INPUT: SOURCE ===
+func main() {
+    let arity_ann: (i32, i32) = (1, 2, 3);
+    let elem_ann: (i32, bool) = (1, 2);
+
+    let (a, b) = (1, 2, 3);
+    let p: (i32, i32) = (1, 2);
+    let (c, d, e) = p;
+
+    let (f, g) = 42;
+    let s: i64 = 10;
+    let (h, k) = s;
+
+    let (m, (n, o)) = (1, 2);
+    let (dup, dup) = (1, 2);
+    let wdup = wx where [wx = 1, wx = 2];
+
+    let cast1 = (1, 2) as (i64, i64);
+    let cast2 = (1, 2) as i64;
+    let eq_tup = (1, 2) == (3, 4);
+    let add_tup = (1, 2) + (3, 4);
+    let neg_tup = -(1, 2);
+
+    let imm = (1, 2);
+    imm = (3, 4);
+}
+// === EXPECTED ERRORS ===
+3:37 Let binding type mismatch: expected 'bool', got 'i64'
+7:9 Cannot unpack type '(i32, i32)' into 3-element tuple pattern
+11:9 Cannot unpack type 'i64' into 2-element tuple pattern
+14:15 Redeclared identifier 'dup'
+15:34 Redeclared identifier 'wx'
+24:5 Cannot assign twice to immutable variable 'imm'
+2:33 Let binding type mismatch: expected '(i32, i32)', got '(i64, i64, i64)'
+5:9 Cannot unpack type '(i64, i64, i64)' into 2-element tuple pattern
+9:18 Cannot unpack type 'i64' into 2-element tuple pattern
+13:27 Cannot unpack type 'i64' into 2-element tuple pattern
+17:17 Invalid type cast from '(i64, i64)' to '(i64, i64)'
+18:17 Invalid type cast from '(i64, i64)' to 'i64'
+19:18 Invalid operand type '(i64, i64)' for operator '=='
+20:19 Invalid operand type '(i64, i64)' for operator '+'
+21:19 Invalid operand type '(i64, i64)' for operator '-'
+
+// === EXPECTED TYPES ===
+(Program
+  (FuncDecl :type unit
+    (FuncSign :type unit
+      (Identifier "main" :type unit)
+      (ArgList)
+    )
+    (BlockExpr :type unit
+      (LetStmt :type (i32, i32)
+        (IdentPattern :mut false :type (i32, i32)
+          (Identifier "arity_ann" :type (i32, i32))
+        )
+        (TupleType :type (i32, i32)
+          (NamedType "i32" :type i32)
+          (NamedType "i32" :type i32)
+        )
+        (Tuple :type (i32, i32)
+          (Integer 1 :type i64)
+          (Integer 2 :type i64)
+          (Integer 3 :type i64)
+        )
+      )
+      (LetStmt :type (i32, bool)
+        (IdentPattern :mut false :type (i32, bool)
+          (Identifier "elem_ann" :type (i32, bool))
+        )
+        (TupleType :type (i32, bool)
+          (NamedType "i32" :type i32)
+          (NamedType "bool" :type bool)
+        )
+        (Tuple :type <error>
+          (Integer 1 :type i32)
+          (Integer 2 :type <error>)
+        )
+      )
+      (LetStmt :type <error>
+        (TuplePattern :type <error>
+          (IdentPattern :mut false :type <error>
+            (Identifier "a" :type <error>)
+          )
+          (IdentPattern :mut false :type <error>
+            (Identifier "b" :type <error>)
+          )
+        )
+        (Tuple :type (i64, i64, i64)
+          (Integer 1 :type i64)
+          (Integer 2 :type i64)
+          (Integer 3 :type i64)
+        )
+      )
+      (LetStmt :type (i32, i32)
+        (IdentPattern :mut false :type (i32, i32)
+          (Identifier "p" :type (i32, i32))
+        )
+        (TupleType :type (i32, i32)
+          (NamedType "i32" :type i32)
+          (NamedType "i32" :type i32)
+        )
+        (Tuple :type (i32, i32)
+          (Integer 1 :type i32)
+          (Integer 2 :type i32)
+        )
+      )
+      (LetStmt :type <error>
+        (TuplePattern :type <error>
+          (IdentPattern :mut false :type <error>
+            (Identifier "c" :type <error>)
+          )
+          (IdentPattern :mut false :type <error>
+            (Identifier "d" :type <error>)
+          )
+          (IdentPattern :mut false :type <error>
+            (Identifier "e" :type <error>)
+          )
+        )
+        (Identifier "p" :type (i32, i32))
+      )
+      (LetStmt :type (<error>, <error>)
+        (TuplePattern :type (<error>, <error>)
+          (IdentPattern :mut false :type <error>
+            (Identifier "f" :type <error>)
+          )
+          (IdentPattern :mut false :type <error>
+            (Identifier "g" :type <error>)
+          )
+        )
+        (Integer 42 :type (<error>, <error>))
+      )
+      (LetStmt :type i64
+        (IdentPattern :mut false :type i64
+          (Identifier "s" :type i64)
+        )
+        (NamedType "i64" :type i64)
+        (Integer 10 :type i64)
+      )
+      (LetStmt :type <error>
+        (TuplePattern :type <error>
+          (IdentPattern :mut false :type <error>
+            (Identifier "h" :type <error>)
+          )
+          (IdentPattern :mut false :type <error>
+            (Identifier "k" :type <error>)
+          )
+        )
+        (Identifier "s" :type i64)
+      )
+      (LetStmt :type (i64, (<error>, <error>))
+        (TuplePattern :type (i64, (<error>, <error>))
+          (IdentPattern :mut false :type i64
+            (Identifier "m" :type i64)
+          )
+          (TuplePattern :type (<error>, <error>)
+            (IdentPattern :mut false :type <error>
+              (Identifier "n" :type <error>)
+            )
+            (IdentPattern :mut false :type <error>
+              (Identifier "o" :type <error>)
+            )
+          )
+        )
+        (Tuple :type (i64, (<error>, <error>))
+          (Integer 1 :type i64)
+          (Integer 2 :type (<error>, <error>))
+        )
+      )
+      (LetStmt :type <error>
+        (TuplePattern :type <error>
+          (IdentPattern :mut false :type i64
+            (Identifier "dup" :type i64)
+          )
+          (IdentPattern :mut false :type <error>
+            (Identifier "dup" :type <error>)
+          )
+        )
+        (Tuple :type (i64, i64)
+          (Integer 1 :type i64)
+          (Integer 2 :type i64)
+        )
+      )
+      (LetStmt :type i64
+        (IdentPattern :mut false :type i64
+          (Identifier "wdup" :type i64)
+        )
+        (WhereExpr :type i64
+          (Identifier "wx" :type i64)
+          (BindingList :type unit
+            (Binding :type i64
+              (IdentPattern :mut false :type i64
+                (Identifier "wx" :type i64)
+              )
+              (Integer 1 :type i64)
+            )
+            (Binding :type <error>
+              (IdentPattern :mut false :type <error>
+                (Identifier "wx" :type <error>)
+              )
+              (Integer 2 :type i64)
+            )
+          )
+        )
+      )
+      (LetStmt :type (i64, i64)
+        (IdentPattern :mut false :type (i64, i64)
+          (Identifier "cast1" :type (i64, i64))
+        )
+        (CastExpr :type (i64, i64)
+          (Tuple :type (i64, i64)
+            (Integer 1 :type i64)
+            (Integer 2 :type i64)
+          )
+          (TupleType :type (i64, i64)
+            (NamedType "i64" :type i64)
+            (NamedType "i64" :type i64)
+          )
+        )
+      )
+      (LetStmt :type i64
+        (IdentPattern :mut false :type i64
+          (Identifier "cast2" :type i64)
+        )
+        (CastExpr :type i64
+          (Tuple :type (i64, i64)
+            (Integer 1 :type i64)
+            (Integer 2 :type i64)
+          )
+          (NamedType "i64" :type i64)
+        )
+      )
+      (LetStmt :type <error>
+        (IdentPattern :mut false :type <error>
+          (Identifier "eq_tup" :type <error>)
+        )
+        (BinaryExpr :op "==" :type <error>
+          (Tuple :type (i64, i64)
+            (Integer 1 :type i64)
+            (Integer 2 :type i64)
+          )
+          (Tuple :type (i64, i64)
+            (Integer 3 :type i64)
+            (Integer 4 :type i64)
+          )
+        )
+      )
+      (LetStmt :type <error>
+        (IdentPattern :mut false :type <error>
+          (Identifier "add_tup" :type <error>)
+        )
+        (BinaryExpr :op "+" :type <error>
+          (Tuple :type (i64, i64)
+            (Integer 1 :type i64)
+            (Integer 2 :type i64)
+          )
+          (Tuple :type (i64, i64)
+            (Integer 3 :type i64)
+            (Integer 4 :type i64)
+          )
+        )
+      )
+      (LetStmt :type <error>
+        (IdentPattern :mut false :type <error>
+          (Identifier "neg_tup" :type <error>)
+        )
+        (UnaryExpr :op "-" :type <error>
+          (Tuple :type (i64, i64)
+            (Integer 1 :type i64)
+            (Integer 2 :type i64)
+          )
+        )
+      )
+      (LetStmt :type (i64, i64)
+        (IdentPattern :mut false :type (i64, i64)
+          (Identifier "imm" :type (i64, i64))
+        )
+        (Tuple :type (i64, i64)
+          (Integer 1 :type i64)
+          (Integer 2 :type i64)
+        )
+      )
+      (AssignStmt :type <error>
+        (Identifier "imm" :type (i64, i64))
+        (Tuple :type (i64, i64)
+          (Integer 3 :type i64)
+          (Integer 4 :type i64)
+        )
+      )
+    )
+  )
+)

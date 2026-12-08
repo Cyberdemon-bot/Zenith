@@ -22,17 +22,23 @@ namespace Zenith {
         CTType type;
     };
 
+    struct ScopeFrame
+    {
+        uint16_t local_top, reg_top;
+    };
+
     struct RegContext
     {
         std::vector<LocalVar> locals;
+        std::vector<ScopeFrame> scope_tops;
         uint32_t depth = 0;
         uint16_t local_top = 0, reg_top = 0, max_regs = 0; // uint16_t for overflow checking
 
         void Reset()
         {
             locals.clear();
-            depth = 0;
-            local_top = reg_top = max_regs = 0;
+            scope_tops.clear();
+            depth = 0; local_top = reg_top = max_regs = 0;
         }
     };
 
@@ -89,7 +95,10 @@ namespace Zenith {
         void CompileFor(uint32_t node, uint8_t dst, std::string_view label = "");
 
         // sub process
+        void BindPattern(uint32_t pattern_node, uint8_t base_reg, CTType type);
         void CompilePattern(uint32_t pattern_node, uint32_t value_node, CTType value_type, uint32_t diag_node);
+        void CompileTuple(uint32_t node, uint8_t dst);
+        void CompileWhere(uint32_t node, uint8_t dst);
         void CompileUnary(uint32_t node, uint8_t dst);
         void CompileBinary(uint32_t node, uint8_t dst);
         void CompileCast(uint32_t node, uint8_t dst);
@@ -104,6 +113,7 @@ namespace Zenith {
         void EmitLoadConst(uint8_t dst, Value val, uint32_t node);
         void EmitIntConst(uint8_t dst, int64_t val, CTType type, uint32_t node);
         void EmitFloatConst(uint8_t dst, double val, CTType type, uint32_t node);
+        void EmitCopy(uint8_t dst, uint8_t src, uint16_t slots);
 
         // scope management
         void PushScope();
@@ -115,8 +125,9 @@ namespace Zenith {
         size_t FindContinue(uint32_t label) const;
 
         // helpers
-        uint8_t AllocTemp(uint32_t node);
-        uint8_t AllocLocal(uint32_t node);
+        uint16_t SlotCount(CTType) const;
+        uint8_t AllocTemp(uint32_t node, uint16_t slots = 1);
+        uint8_t AllocLocal(uint32_t node, uint16_t slots = 1);
         const LocalVar* FindLocal(std::string_view name) const;
 
         CTType TypeOf(uint32_t idx) const;

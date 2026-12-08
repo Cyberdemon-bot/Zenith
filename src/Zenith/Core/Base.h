@@ -66,6 +66,10 @@ namespace Zenith {
 	constexpr uint16_t MAX_Bx = std::numeric_limits<uint16_t>::max();
 	constexpr uint16_t INVALID_PROTO = std::numeric_limits<uint16_t>::max();
 	constexpr uint8_t INVALID_REG = 255;
+	constexpr uint32_t EMPTY_BUCKET = UINT32_MAX;
+	constexpr size_t INITIAL_BUCKETS = 64;
+	constexpr size_t LOAD_FACTOR_NUM = 7;
+	constexpr size_t LOAD_FACTOR_DEN = 10;
 
 	template<auto...>
     inline constexpr bool always_false_v = false;

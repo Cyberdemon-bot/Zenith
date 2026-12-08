@@ -29,7 +29,7 @@ namespace Zenith {
             const auto& decl = m_Ast.nodes[func.decl_node];
             if (m_NodeTypes[func.decl_node] == CTType::Error()) return;
 
-            m_Solver.Reset();
+            m_Solver.Reset(&m_Types);
             m_Targets.clear();
 
             const auto& sign = m_Ast.nodes[decl.data.func_decl.sign];
@@ -74,9 +74,9 @@ namespace Zenith {
 
             for (uint32_t idx = 1; idx < m_NodeTypes.size(); ++idx)
             {
-                if (!m_NodeTypes[idx].IsVar()) continue;
+                if (!m_NodeTypes[idx].IsVar() && !m_NodeTypes[idx].IsTuple()) continue;
                 CTType resolved = m_Solver.Resolve(m_NodeTypes[idx]);
-                if (resolved.IsVar())
+                if (m_Solver.HasUnresolvedVar(resolved))
                 {
                     AddError(idx, { DiagType::CannotInferType });
                     m_NodeTypes[idx] = CTType::Error();
@@ -90,6 +90,7 @@ namespace Zenith {
             .ast = m_Ast,
             .node_types = m_NodeTypes,
             .signatures = &m_Table,
+            .types = &m_Types,
             .main_proto_id = m_MainProtoId,
         };
     }
@@ -155,9 +156,24 @@ namespace Zenith {
             }
             case NodeType::Tuple:
             {
-                if (ListCount(node) == 0) ACTUAL(CTType::Unit());
-                // TODO: Update tuple support later
-                COMMIT_ERROR(DiagType::UnsupportedFeature, "tuple expressions");
+                uint32_t count = ListCount(node);
+                if (count == 0) ACTUAL(CTType::Unit());
+
+                bool propagate = expected.IsTuple() && m_Types.GetTuple(expected).size() == count;
+                const size_t base = m_Scratch.size();
+                bool has_error = false;
+                for (uint32_t i = 0; i < count; ++i)
+                {
+                    CTType elem_expected = propagate ? m_Types.GetTuple(expected)[i] : CTType::Unknown();
+                    CTType elem_type = ValidateExpr(ListItem(node, i), elem_expected, diag);
+                    if (elem_type.IsError()) has_error = true;
+                    m_Scratch.push_back(elem_type);
+                }
+                CTType tup = has_error
+                    ? CTType::Error()
+                    : m_Types.InternTuple({ m_Scratch.data() + base, count });
+                m_Scratch.resize(base);
+                ACTUAL(tup);
             }
             case NodeType::CallExpr:
             {
@@ -242,7 +258,7 @@ namespace Zenith {
                 auto dst = ResolveTypeNode(n.data.cast.type);
                 if (src == CTType::Error() || dst == CTType::Error()) ERROR();
 
-                if (!src.IsVar())
+                if (!m_Solver.HasUnresolvedVar(src))
                 {
                     if (Utils::ValidatePrimitiveCast(src, dst)) ACTUAL(dst);
                     COMMIT_ERROR(DiagType::CoerceFailure, {}, dst, src);
@@ -255,6 +271,44 @@ namespace Zenith {
                     .diag = { .node = node, .token = n.start_token, .diag = DiagType::CoerceFailure }
                 });
                 ACTUAL(dst);
+            }
+            case NodeType::WhereExpr:
+            {
+                uint32_t expr = n.data.where_expr.expr;
+                uint32_t bindings = n.data.where_expr.bindings;
+                uint32_t count = (bindings != ERROR_NODE) ? ListCount(bindings) : 0;
+
+                if (count == 0)
+                {
+                    if (bindings != ERROR_NODE) SetNodeType(bindings, CTType::Unit());
+                    ACTUAL(ValidateExpr(expr, expected, diag));
+                }
+
+                PushScope();
+                for (uint32_t i = 0; i < count; ++i)
+                {
+                    uint32_t b_idx = ListItem(bindings, i);
+                    const auto& b = m_Ast.nodes[b_idx].data.binding;
+
+                    if (b.pattern == ERROR_NODE)
+                    {
+                        ValidateExpr(b.value, CTType::Unknown());
+                        SetNodeType(b_idx, CTType::Error());
+                        continue;
+                    }
+
+                    CTType ann_type = (b.type != ERROR_NODE) ? ResolveTypeNode(b.type) : CTType::Unknown();
+                    CTType val_type = ValidateExpr(b.value, ann_type, DiagType::LetTypeMismatch);
+                    CTType bind_type = (b.type != ERROR_NODE) ? ann_type : val_type;
+
+                    bool ok = CheckPattern(b.pattern, bind_type, false);
+                    SetNodeType(b_idx, ok ? bind_type : CTType::Error());
+                }
+                SetNodeType(bindings, CTType::Unit());
+
+                CTType res = ValidateExpr(expr, expected, diag);
+                PopScope();
+                ACTUAL(res);
             }
             case NodeType::BlockExpr: ACTUAL(CheckBlock(node, expected, "", true));
             case NodeType::IfExpr:    ACTUAL(CheckIf(node, expected));
@@ -287,7 +341,9 @@ namespace Zenith {
 
         if (expected != CTType::Unknown())
         {
-            if (expected.IsVar() || actual.IsVar())
+            bool exp_has_var = m_Solver.HasUnresolvedVar(expected);
+            bool act_has_var = m_Solver.HasUnresolvedVar(actual);
+            if (exp_has_var || act_has_var)
             {
                 m_Solver.Emit({
                     .kind = Constraint::Kind::Eq,
@@ -300,7 +356,7 @@ namespace Zenith {
                     }
                 });
 
-                return SetNodeType(node, actual.IsVar() ? expected : actual);
+                return SetNodeType(node, act_has_var ? expected : actual);
             }
             if (actual != expected)
             {
@@ -486,7 +542,82 @@ namespace Zenith {
             }
             case NodeType::TuplePattern:
             {
-                AddError(pattern_node, { DiagType::UnsupportedFeature, "tuple patterns" });
+                uint32_t count = ListCount(pattern_node);
+
+                if (type.IsError())
+                {
+                    for (uint32_t i = 0; i < count; ++i)
+                        CheckPattern(ListItem(pattern_node, i), CTType::Error(), allow_mut);
+                    SetNodeType(pattern_node, CTType::Error());
+                    return false;
+                }
+
+                if (type.IsVar())
+                {
+                    const size_t base = m_Scratch.size();
+                    for (uint32_t i = 0; i < count; ++i)
+                        m_Scratch.push_back(m_Solver.Fresh());
+                    CTType tuple_var = m_Types.InternTuple({ m_Scratch.data() + base, count });
+                    m_Scratch.resize(base);
+
+                    m_Solver.Emit({
+                        .kind = Constraint::Kind::Eq,
+                        .lhs = tuple_var,
+                        .rhs = type,
+                        .diag = {
+                            .args = std::to_string(count) + "-element tuple pattern",
+                            .node = pattern_node,
+                            .token = n.start_token,
+                            .diag = DiagType::PatternMismatch
+                        }
+                    });
+
+                    bool ok = true;
+                    for (uint32_t i = 0; i < count; ++i)
+                    {
+                        CTType elem_var = m_Types.GetTuple(tuple_var)[i];
+                        if (!CheckPattern(ListItem(pattern_node, i), elem_var, allow_mut))
+                            ok = false;
+                    }
+                    SetNodeType(pattern_node, ok ? tuple_var : CTType::Error());
+                    return ok;
+                }
+
+                if (type.IsTuple() && m_Types.GetTuple(type).size() == count)
+                {
+                    bool ok = true;
+                    for (uint32_t i = 0; i < count; ++i)
+                    {
+                        CTType elem_type = m_Types.GetTuple(type)[i];
+                        if (!CheckPattern(ListItem(pattern_node, i), elem_type, allow_mut))
+                            ok = false;
+                    }
+                    SetNodeType(pattern_node, ok ? type : CTType::Error());
+                    return ok;
+                }
+
+                std::string desc = std::to_string(count) + "-element tuple pattern";
+                if (m_Solver.HasUnresolvedVar(type))
+                {
+                    m_Solver.Emit({
+                        .kind = Constraint::Kind::Eq,
+                        .lhs = CTType::Unit(),
+                        .rhs = type,
+                        .diag = {
+                            .args = std::move(desc),
+                            .node = pattern_node,
+                            .token = n.start_token,
+                            .diag = DiagType::PatternMismatch
+                        }
+                    });
+                }
+                else
+                {
+                    AddError(pattern_node, { DiagType::PatternMismatch, desc, CTType::Error(), type });
+                }
+
+                for (uint32_t i = 0; i < count; ++i)
+                    CheckPattern(ListItem(pattern_node, i), CTType::Error(), allow_mut);
                 SetNodeType(pattern_node, CTType::Error());
                 return false;
             }

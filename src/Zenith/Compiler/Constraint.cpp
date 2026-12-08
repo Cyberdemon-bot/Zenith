@@ -1,4 +1,5 @@
 #include "Zenith/Compiler/Constraint.h"
+#include "Zenith/Compiler/TypeTable.h"
 #include "Zenith/Compiler/Utils.h"
 #include "Zenith/Core/Assert.h"
 
@@ -17,10 +18,12 @@ namespace Zenith {
         m_Constraints.push_back(std::move(c));
     }
 
-    void ConstraintSolver::Reset()
+    void ConstraintSolver::Reset(TypeTable* types)
     {
         m_NextVar = 0;
+        m_Types = types;
         m_Constraints.clear();
+        m_Resolved.clear();
         m_Parents.clear();
         m_Done.clear();
         m_Failed.clear();
@@ -31,20 +34,70 @@ namespace Zenith {
         CTType curr = t;
         while (curr.IsVar())
         {
-            ZN_CORE_ASSERT(curr.var_id < m_Parents.size(), "Type variable id out of bounds");
-            if (m_Parents[curr.var_id] == curr) break;
-            curr = m_Parents[curr.var_id];
+            ZN_CORE_ASSERT(curr.id < m_Parents.size(), "Type variable id out of bounds");
+            if (m_Parents[curr.id] == curr) break;
+            curr = m_Parents[curr.id];
         }
 
-        CTType temp = t;
-        while (temp.IsVar() && m_Parents[temp.var_id] != temp)
+        if (curr.IsTuple())
         {
-            CTType next = m_Parents[temp.var_id];
-            m_Parents[temp.var_id] = curr;
+            ZN_CORE_ASSERT(m_Types != nullptr, "TypeTable not set");
+            const size_t count = m_Types->GetTuple(curr).size();
+            const size_t base = m_Resolved.size();
+            bool changed = false;
+
+            for (size_t i = 0; i < count; ++i)
+            {
+                CTType orig = m_Types->GetTuple(curr)[i];
+                CTType elem = Resolve(orig);
+                if (elem != orig && !changed)
+                {
+                    m_Resolved.reserve(base + count);
+                    for (size_t j = 0; j < i; ++j)
+                        m_Resolved.push_back(m_Types->GetTuple(curr)[j]);
+                    changed = true;
+                }
+                if (changed) m_Resolved.push_back(elem);
+            }
+
+            if (changed)
+            {
+                curr = m_Types->InternTuple({ m_Resolved.data() + base, count });
+                m_Resolved.resize(base);
+            }
+        }
+
+        // path-compression
+        CTType temp = t;
+        while (temp.IsVar() && m_Parents[temp.id] != temp)
+        {
+            CTType next = m_Parents[temp.id];
+            m_Parents[temp.id] = curr;
             temp = next;
         }
 
         return curr;
+    }
+
+    
+    bool ConstraintSolver::HasUnresolvedVar(CTType type) const
+    {
+        while (type.IsVar())
+        {
+            ZN_CORE_ASSERT(type.id < m_Parents.size(), "Type variable id out of bounds");
+            if (m_Parents[type.id] == type) return true;
+            type = m_Parents[type.id];
+        }
+
+        if (type.IsTuple())
+        {
+            ZN_CORE_ASSERT(m_Types != nullptr, "TypeTable not set");
+            for (CTType elem : m_Types->GetTuple(type))
+                if (HasUnresolvedVar(elem))
+                    return true;
+        }
+
+        return false;
     }
 
     bool ConstraintSolver::Unify(CTType a, CTType b)
@@ -53,10 +106,32 @@ namespace Zenith {
         b = Resolve(b);
 
         if (a == b) return true;
-        if (a.IsVar()) { m_Parents[a.var_id] = b; return true; }
-        if (b.IsVar()) { m_Parents[b.var_id] = a; return true; }
+        if (a.IsVar())
+        {
+            if (ContainsVar(a.id, b)) return false;
+            m_Parents[a.id] = b; return true;
+        }
+        if (b.IsVar())
+        {
+            if (ContainsVar(b.id, a)) return false;
+            m_Parents[b.id] = a; return true;
+        }
+        if (a.IsError() || b.IsError()) return true;
+        if (a.IsTuple() && b.IsTuple())
+        {
+            ZN_CORE_ASSERT(m_Types != nullptr, "TypeTable not set");
+            const size_t count = m_Types->GetTuple(a).size();
+            if (count != m_Types->GetTuple(b).size()) return false;
+            for (size_t i = 0; i < count; ++i)
+            {
+                CTType ea = m_Types->GetTuple(a)[i];
+                CTType eb = m_Types->GetTuple(b)[i];
+                if (!Unify(ea, eb)) return false;
+            }
+            return true;
+        }
 
-        return a == CTType::Error() || b == CTType::Error();
+        return false;
     }
 
     void ConstraintSolver::SolveImpl()
@@ -133,6 +208,13 @@ namespace Zenith {
             m_Done[i] = true;
             c.diag.diag = DiagType::CannotInferType;
             m_Failed.push_back(i);
+        }
+
+        for (uint32_t idx : m_Failed)
+        {
+            Diagnostic& d = m_Constraints[idx].diag;
+            if (d.expected.IsVar() || d.expected.IsTuple()) d.expected = Resolve(d.expected);
+            if (d.actual.IsVar() || d.actual.IsTuple())     d.actual = Resolve(d.actual);
         }
     }
 
@@ -297,18 +379,72 @@ namespace Zenith {
                 : Utils::CheckFloatRange(c.lit.f64, target);
             if (!is_ok)
             {
-                bool is_expected_kind = (c.kind == Constraint::Kind::IntLit)
-                    ? Utils::IsInteger(target)
-                    : Utils::IsFloat(target);
-                if (is_expected_kind)
-                    c.diag.diag = DiagType::LiteralOutOfRange;
-                c.diag.expected = target;
-                c.diag.actual = (c.kind == Constraint::Kind::IntLit) ? CTType::I64() : CTType::F64();
+                CTType lit_type = (c.kind == Constraint::Kind::IntLit) ? CTType::I64() : CTType::F64();
+                if (target.IsTuple() && HasUnresolvedVar(target))
+                {
+                    c.diag.diag = DiagType::PatternMismatch;
+                    c.diag.args = std::to_string(m_Types->GetTuple(target).size()) + "-element tuple pattern";
+                    c.diag.actual = lit_type;
+                    PoisonVars(target);
+                }
+                else
+                {
+                    bool is_expected_kind = (c.kind == Constraint::Kind::IntLit)
+                        ? Utils::IsInteger(target)
+                        : Utils::IsFloat(target);
+                    if (is_expected_kind)
+                        c.diag.diag = DiagType::LiteralOutOfRange;
+                    c.diag.expected = target;
+                    c.diag.actual = lit_type;
+                }
                 m_Failed.push_back(idx);
             }
             return true;
         }
 
         return false;
+    }
+
+    bool ConstraintSolver::ContainsVar(uint32_t id, CTType type) const
+    {
+        while (type.IsVar())
+        {
+            if (type.id == id) return true;
+            ZN_CORE_ASSERT(type.id < m_Parents.size(), "Type variable id out of bounds");
+            if (m_Parents[type.id] == type) return false;
+            type = m_Parents[type.id];
+        }
+
+        if (type.IsTuple())
+        {
+            ZN_CORE_ASSERT(m_Types != nullptr, "TypeTable not set");
+            for (CTType elem : m_Types->GetTuple(type))
+                if (ContainsVar(id, elem))
+                    return true;
+        }
+
+        return false;
+    }
+
+    void ConstraintSolver::PoisonVars(CTType type)
+    {
+        while (type.IsVar())
+        {
+            ZN_CORE_ASSERT(type.id < m_Parents.size(), "Type variable id out of bounds");
+            if (m_Parents[type.id] == type)
+            {
+                m_Parents[type.id] = CTType::Error();
+                return;
+            }
+            type = m_Parents[type.id];
+        }
+
+        if (type.IsTuple())
+        {
+            ZN_CORE_ASSERT(m_Types != nullptr, "TypeTable not set");
+            const size_t count = m_Types->GetTuple(type).size();
+            for (size_t i = 0; i < count; ++i)
+                PoisonVars(m_Types->GetTuple(type)[i]);
+        }
     }
 }

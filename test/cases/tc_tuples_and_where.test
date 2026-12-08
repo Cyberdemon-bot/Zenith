@@ -1,0 +1,499 @@
+// === INPUT: SOURCE ===
+func divmod(a: i64, b: i64) -> (i64, i64) {
+    return (a / b, a % b);
+}
+
+func swap(p: (i32, bool)) -> (bool, i32) {
+    let (n, flag) = p;
+    return (flag, n);
+}
+
+func make_nested() -> ((i16, u8), f32) {
+    return ((10, 20), 3.5);
+}
+
+func take_i8(x: i8) -> i8 {
+    return x;
+}
+
+func main() {
+    let single = (1,);
+    let (s_val,) = single;
+    let nested = ((1, 2), 3);
+    let with_unit: ((), i32) = ((), 42);
+
+    let t: (i8, f32) = (1, 2.5);
+    let (a, b): (i16, u8) = (10, 20);
+    let pair = (1, 2);
+    let (p0, _) = pair;
+    let p0_i8 = take_i8(p0);
+
+    let (mut x, _) = (1, 2);
+    x = 3;
+    let ((n0, n1), f) = make_nested();
+    let swapped = swap((100, true));
+
+    let mut p = (1, 2);
+    p = (3, 4);
+
+    let seq = x + y where [x = 1, y = x + 1];
+    let dm = q * 10 + r where [(q, r) = divmod(10, 3)];
+    let typed_w = wa + wb where [(wa, wb): (i32, i32) = (1, 2)];
+    let empty_w = 99 where [];
+    let shadowed = x + 100 where [x = 5];
+    let prop: i8 = z + 1 where [z = 10];
+
+    let (u, v) = 'blk: {
+        break 'blk (1, 2.5);
+    };
+}
+// === EXPECTED TYPES ===
+(Program
+  (FuncDecl :type (i64, i64)
+    (FuncSign :type (i64, i64)
+      (Identifier "divmod" :type (i64, i64))
+      (ArgList
+        (Param :type i64
+          (Identifier "a" :type i64)
+          (NamedType "i64" :type i64)
+        )
+        (Param :type i64
+          (Identifier "b" :type i64)
+          (NamedType "i64" :type i64)
+        )
+      )
+      (TupleType :type (i64, i64)
+        (NamedType "i64" :type i64)
+        (NamedType "i64" :type i64)
+      )
+    )
+    (BlockExpr :type unit
+      (ReturnStmt :type unit
+        (Tuple :type (i64, i64)
+          (BinaryExpr :op "/" :type i64
+            (Identifier "a" :type i64)
+            (Identifier "b" :type i64)
+          )
+          (BinaryExpr :op "%" :type i64
+            (Identifier "a" :type i64)
+            (Identifier "b" :type i64)
+          )
+        )
+      )
+    )
+  )
+  (FuncDecl :type (bool, i32)
+    (FuncSign :type (bool, i32)
+      (Identifier "swap" :type (bool, i32))
+      (ArgList
+        (Param :type (i32, bool)
+          (Identifier "p" :type (i32, bool))
+          (TupleType :type (i32, bool)
+            (NamedType "i32" :type i32)
+            (NamedType "bool" :type bool)
+          )
+        )
+      )
+      (TupleType :type (bool, i32)
+        (NamedType "bool" :type bool)
+        (NamedType "i32" :type i32)
+      )
+    )
+    (BlockExpr :type unit
+      (LetStmt :type (i32, bool)
+        (TuplePattern :type (i32, bool)
+          (IdentPattern :mut false :type i32
+            (Identifier "n" :type i32)
+          )
+          (IdentPattern :mut false :type bool
+            (Identifier "flag" :type bool)
+          )
+        )
+        (Identifier "p" :type (i32, bool))
+      )
+      (ReturnStmt :type unit
+        (Tuple :type (bool, i32)
+          (Identifier "flag" :type bool)
+          (Identifier "n" :type i32)
+        )
+      )
+    )
+  )
+  (FuncDecl :type ((i16, u8), f32)
+    (FuncSign :type ((i16, u8), f32)
+      (Identifier "make_nested" :type ((i16, u8), f32))
+      (ArgList)
+      (TupleType :type ((i16, u8), f32)
+        (TupleType :type (i16, u8)
+          (NamedType "i16" :type i16)
+          (NamedType "u8" :type u8)
+        )
+        (NamedType "f32" :type f32)
+      )
+    )
+    (BlockExpr :type unit
+      (ReturnStmt :type unit
+        (Tuple :type ((i16, u8), f32)
+          (Tuple :type (i16, u8)
+            (Integer 10 :type i16)
+            (Integer 20 :type u8)
+          )
+          (Decimal 3.5 :type f32)
+        )
+      )
+    )
+  )
+  (FuncDecl :type i8
+    (FuncSign :type i8
+      (Identifier "take_i8" :type i8)
+      (ArgList
+        (Param :type i8
+          (Identifier "x" :type i8)
+          (NamedType "i8" :type i8)
+        )
+      )
+      (NamedType "i8" :type i8)
+    )
+    (BlockExpr :type unit
+      (ReturnStmt :type unit
+        (Identifier "x" :type i8)
+      )
+    )
+  )
+  (FuncDecl :type unit
+    (FuncSign :type unit
+      (Identifier "main" :type unit)
+      (ArgList)
+    )
+    (BlockExpr :type unit
+      (LetStmt :type (i64,)
+        (IdentPattern :mut false :type (i64,)
+          (Identifier "single" :type (i64,))
+        )
+        (Tuple :type (i64,)
+          (Integer 1 :type i64)
+        )
+      )
+      (LetStmt :type (i64,)
+        (TuplePattern :type (i64,)
+          (IdentPattern :mut false :type i64
+            (Identifier "s_val" :type i64)
+          )
+        )
+        (Identifier "single" :type (i64,))
+      )
+      (LetStmt :type ((i64, i64), i64)
+        (IdentPattern :mut false :type ((i64, i64), i64)
+          (Identifier "nested" :type ((i64, i64), i64))
+        )
+        (Tuple :type ((i64, i64), i64)
+          (Tuple :type (i64, i64)
+            (Integer 1 :type i64)
+            (Integer 2 :type i64)
+          )
+          (Integer 3 :type i64)
+        )
+      )
+      (LetStmt :type (unit, i32)
+        (IdentPattern :mut false :type (unit, i32)
+          (Identifier "with_unit" :type (unit, i32))
+        )
+        (TupleType :type (unit, i32)
+          (TupleType :type unit)
+          (NamedType "i32" :type i32)
+        )
+        (Tuple :type (unit, i32)
+          (Tuple :type unit)
+          (Integer 42 :type i32)
+        )
+      )
+      (LetStmt :type (i8, f32)
+        (IdentPattern :mut false :type (i8, f32)
+          (Identifier "t" :type (i8, f32))
+        )
+        (TupleType :type (i8, f32)
+          (NamedType "i8" :type i8)
+          (NamedType "f32" :type f32)
+        )
+        (Tuple :type (i8, f32)
+          (Integer 1 :type i8)
+          (Decimal 2.5 :type f32)
+        )
+      )
+      (LetStmt :type (i16, u8)
+        (TuplePattern :type (i16, u8)
+          (IdentPattern :mut false :type i16
+            (Identifier "a" :type i16)
+          )
+          (IdentPattern :mut false :type u8
+            (Identifier "b" :type u8)
+          )
+        )
+        (TupleType :type (i16, u8)
+          (NamedType "i16" :type i16)
+          (NamedType "u8" :type u8)
+        )
+        (Tuple :type (i16, u8)
+          (Integer 10 :type i16)
+          (Integer 20 :type u8)
+        )
+      )
+      (LetStmt :type (i8, i64)
+        (IdentPattern :mut false :type (i8, i64)
+          (Identifier "pair" :type (i8, i64))
+        )
+        (Tuple :type (i8, i64)
+          (Integer 1 :type i8)
+          (Integer 2 :type i64)
+        )
+      )
+      (LetStmt :type (i8, i64)
+        (TuplePattern :type (i8, i64)
+          (IdentPattern :mut false :type i8
+            (Identifier "p0" :type i8)
+          )
+          (Wildcard :type i64)
+        )
+        (Identifier "pair" :type (i8, i64))
+      )
+      (LetStmt :type i8
+        (IdentPattern :mut false :type i8
+          (Identifier "p0_i8" :type i8)
+        )
+        (CallExpr :type i8
+          (Identifier "take_i8")
+          (ArgList
+            (Identifier "p0" :type i8)
+          )
+        )
+      )
+      (LetStmt :type (i64, i64)
+        (TuplePattern :type (i64, i64)
+          (IdentPattern :mut true :type i64
+            (Identifier "x" :type i64)
+          )
+          (Wildcard :type i64)
+        )
+        (Tuple :type (i64, i64)
+          (Integer 1 :type i64)
+          (Integer 2 :type i64)
+        )
+      )
+      (AssignStmt :type unit
+        (Identifier "x" :type i64)
+        (Integer 3 :type i64)
+      )
+      (LetStmt :type ((i16, u8), f32)
+        (TuplePattern :type ((i16, u8), f32)
+          (TuplePattern :type (i16, u8)
+            (IdentPattern :mut false :type i16
+              (Identifier "n0" :type i16)
+            )
+            (IdentPattern :mut false :type u8
+              (Identifier "n1" :type u8)
+            )
+          )
+          (IdentPattern :mut false :type f32
+            (Identifier "f" :type f32)
+          )
+        )
+        (CallExpr :type ((i16, u8), f32)
+          (Identifier "make_nested")
+          (ArgList)
+        )
+      )
+      (LetStmt :type (bool, i32)
+        (IdentPattern :mut false :type (bool, i32)
+          (Identifier "swapped" :type (bool, i32))
+        )
+        (CallExpr :type (bool, i32)
+          (Identifier "swap")
+          (ArgList
+            (Tuple :type (i32, bool)
+              (Integer 100 :type i32)
+              (Bool true :type bool)
+            )
+          )
+        )
+      )
+      (LetStmt :type (i64, i64)
+        (IdentPattern :mut true :type (i64, i64)
+          (Identifier "p" :type (i64, i64))
+        )
+        (Tuple :type (i64, i64)
+          (Integer 1 :type i64)
+          (Integer 2 :type i64)
+        )
+      )
+      (AssignStmt :type unit
+        (Identifier "p" :type (i64, i64))
+        (Tuple :type (i64, i64)
+          (Integer 3 :type i64)
+          (Integer 4 :type i64)
+        )
+      )
+      (LetStmt :type i64
+        (IdentPattern :mut false :type i64
+          (Identifier "seq" :type i64)
+        )
+        (WhereExpr :type i64
+          (BinaryExpr :op "+" :type i64
+            (Identifier "x" :type i64)
+            (Identifier "y" :type i64)
+          )
+          (BindingList :type unit
+            (Binding :type i64
+              (IdentPattern :mut false :type i64
+                (Identifier "x" :type i64)
+              )
+              (Integer 1 :type i64)
+            )
+            (Binding :type i64
+              (IdentPattern :mut false :type i64
+                (Identifier "y" :type i64)
+              )
+              (BinaryExpr :op "+" :type i64
+                (Identifier "x" :type i64)
+                (Integer 1 :type i64)
+              )
+            )
+          )
+        )
+      )
+      (LetStmt :type i64
+        (IdentPattern :mut false :type i64
+          (Identifier "dm" :type i64)
+        )
+        (WhereExpr :type i64
+          (BinaryExpr :op "+" :type i64
+            (BinaryExpr :op "*" :type i64
+              (Identifier "q" :type i64)
+              (Integer 10 :type i64)
+            )
+            (Identifier "r" :type i64)
+          )
+          (BindingList :type unit
+            (Binding :type (i64, i64)
+              (TuplePattern :type (i64, i64)
+                (IdentPattern :mut false :type i64
+                  (Identifier "q" :type i64)
+                )
+                (IdentPattern :mut false :type i64
+                  (Identifier "r" :type i64)
+                )
+              )
+              (CallExpr :type (i64, i64)
+                (Identifier "divmod")
+                (ArgList
+                  (Integer 10 :type i64)
+                  (Integer 3 :type i64)
+                )
+              )
+            )
+          )
+        )
+      )
+      (LetStmt :type i32
+        (IdentPattern :mut false :type i32
+          (Identifier "typed_w" :type i32)
+        )
+        (WhereExpr :type i32
+          (BinaryExpr :op "+" :type i32
+            (Identifier "wa" :type i32)
+            (Identifier "wb" :type i32)
+          )
+          (BindingList :type unit
+            (Binding :type (i32, i32)
+              (TuplePattern :type (i32, i32)
+                (IdentPattern :mut false :type i32
+                  (Identifier "wa" :type i32)
+                )
+                (IdentPattern :mut false :type i32
+                  (Identifier "wb" :type i32)
+                )
+              )
+              (TupleType :type (i32, i32)
+                (NamedType "i32" :type i32)
+                (NamedType "i32" :type i32)
+              )
+              (Tuple :type (i32, i32)
+                (Integer 1 :type i32)
+                (Integer 2 :type i32)
+              )
+            )
+          )
+        )
+      )
+      (LetStmt :type i64
+        (IdentPattern :mut false :type i64
+          (Identifier "empty_w" :type i64)
+        )
+        (WhereExpr :type i64
+          (Integer 99 :type i64)
+          (BindingList :type unit)
+        )
+      )
+      (LetStmt :type i64
+        (IdentPattern :mut false :type i64
+          (Identifier "shadowed" :type i64)
+        )
+        (WhereExpr :type i64
+          (BinaryExpr :op "+" :type i64
+            (Identifier "x" :type i64)
+            (Integer 100 :type i64)
+          )
+          (BindingList :type unit
+            (Binding :type i64
+              (IdentPattern :mut false :type i64
+                (Identifier "x" :type i64)
+              )
+              (Integer 5 :type i64)
+            )
+          )
+        )
+      )
+      (LetStmt :type i8
+        (IdentPattern :mut false :type i8
+          (Identifier "prop" :type i8)
+        )
+        (NamedType "i8" :type i8)
+        (WhereExpr :type i8
+          (BinaryExpr :op "+" :type i8
+            (Identifier "z" :type i8)
+            (Integer 1 :type i8)
+          )
+          (BindingList :type unit
+            (Binding :type i8
+              (IdentPattern :mut false :type i8
+                (Identifier "z" :type i8)
+              )
+              (Integer 10 :type i8)
+            )
+          )
+        )
+      )
+      (LetStmt :type (i64, f64)
+        (TuplePattern :type (i64, f64)
+          (IdentPattern :mut false :type i64
+            (Identifier "u" :type i64)
+          )
+          (IdentPattern :mut false :type f64
+            (Identifier "v" :type f64)
+          )
+        )
+        (LabeledExpr :type (i64, f64)
+          (Label "blk")
+          (BlockExpr :type (i64, f64)
+            (BreakStmt :type unit
+              (Label "blk")
+              (Tuple :type (i64, f64)
+                (Integer 1 :type i64)
+                (Decimal 2.5 :type f64)
+              )
+            )
+          )
+        )
+      )
+    )
+  )
+)

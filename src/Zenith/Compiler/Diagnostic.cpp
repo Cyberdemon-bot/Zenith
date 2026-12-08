@@ -3,7 +3,7 @@
 
 namespace Zenith {
 
-    std::string FormatDiagnostic(const Diagnostic& diag)
+    std::string FormatDiagnostic(const Diagnostic& diag, const TypeTable* types)
     {
         std::string_view tmpl = GetDiagDef(diag.diag).tmpl;
 
@@ -35,8 +35,8 @@ namespace Zenith {
                 if (close != std::string_view::npos)
                 {
                     std::string_view key = tmpl.substr(i + 1, close - i - 1);
-                    if (key == "expected")      out += Utils::TypeToString(diag.expected);
-                    else if (key == "actual")   out += Utils::TypeToString(diag.actual);
+                    if (key == "expected")      Utils::AppendType(out, diag.expected, types);
+                    else if (key == "actual")   Utils::AppendType(out, diag.actual, types);
                     else if (key.size() == 1 && key[0] >= '0' && key[0] <= '3')
                     {
                         size_t idx = static_cast<size_t>(key[0] - '0');

@@ -11,6 +11,8 @@
 
 namespace Zenith {
 
+    class TypeTable;
+    
     struct Constraint
     {
         enum class Kind : uint8_t
@@ -39,11 +41,14 @@ namespace Zenith {
     class ConstraintSolver
     {
     public:
-        void Reset();
+        ConstraintSolver() = default;
+
+        void Reset(TypeTable* types);
         void Emit(Constraint c);
 
         CTType Fresh();
         CTType Resolve(CTType t);
+        bool HasUnresolvedVar(CTType type) const;
         bool Unify(CTType a, CTType b);
 
         template<std::invocable<Diagnostic&&> Fn>
@@ -60,9 +65,13 @@ namespace Zenith {
         bool SolveBinaryOp(uint32_t idx);
         bool SolveCast(uint32_t idx);
         bool SolveLiteral(uint32_t idx);
+        bool ContainsVar(uint32_t id, CTType type) const;
+        void PoisonVars(CTType type);
 
         uint32_t m_NextVar = 0;
+        TypeTable* m_Types = nullptr;
         std::vector<Constraint> m_Constraints;
+        std::vector<CTType> m_Resolved;
         std::vector<CTType> m_Parents;
         std::vector<bool> m_Done;
         std::vector<uint32_t> m_Failed;

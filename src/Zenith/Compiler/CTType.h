@@ -8,16 +8,15 @@ namespace Zenith {
     {
         enum class Kind 
         {
-            Error = 0,
-            Unknown, Var,
-            Unit, Bool,
+            Error = 0, Unknown, 
+            Var, Tuple, Unit, Bool, 
             I8, I16, I32, I64,
             U8, U16, U32, U64,
             F32, F64
         };
 
         Kind kind = Kind::Error;
-        uint32_t var_id = 0; // meaningful only when kind == Kind::Var
+        uint32_t id = 0; // meaningful only when kind == Kind::Var || kind == Kind::Tuple
 
         static constexpr CTType Unknown() { return {Kind::Unknown, 0}; }
         static constexpr CTType Error()   { return {Kind::Error, 0}; }
@@ -33,17 +32,24 @@ namespace Zenith {
         static constexpr CTType U64()     { return {Kind::U64, 0}; }
         static constexpr CTType F32()     { return {Kind::F32, 0}; }
         static constexpr CTType F64()     { return {Kind::F64, 0}; }
-        static constexpr CTType Var(uint32_t id) { return {Kind::Var, id}; }
+        static constexpr CTType Var(uint32_t id)   { return {Kind::Var, id}; }
+        static constexpr CTType Tuple(uint32_t id) { return {Kind::Tuple, id}; }
 
         constexpr bool IsVar() const noexcept      { return kind == Kind::Var; }
         constexpr bool IsError() const noexcept    { return kind == Kind::Error; }
         constexpr bool IsUnknown() const noexcept  { return kind == Kind::Unknown; }
         constexpr bool IsUnit() const noexcept     { return kind == Kind::Unit; }
         constexpr bool IsConcrete() const noexcept { return kind != Kind::Error && kind != Kind::Unknown && kind != Kind::Var; }
-        explicit constexpr operator bool() const noexcept { return kind != Kind::Error && kind != Kind::Unknown; }
+        constexpr bool IsTuple() const noexcept    { return kind == Kind::Tuple; }
+
+        explicit constexpr operator bool() const noexcept 
+        { 
+            return kind != Kind::Error && kind != Kind::Unknown; 
+        }
+
         constexpr bool operator==(const CTType& o) const noexcept
         {
-            return kind == o.kind && (kind != Kind::Var || var_id == o.var_id);
+            return kind == o.kind && id == o.id;
         }
     };
     

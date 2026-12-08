@@ -1,0 +1,90 @@
+// === INPUT: SOURCE ===
+func divmod(a: i64, b: i64) -> (i64, i64) {
+    return (a / b, a % b);
+}
+
+func fib_pair(n: i64) -> (i64, i64) {
+    if n == 0 {
+        return (0, 1);
+    }
+    let (fn_prev, fn_cur) = fib_pair(n - 1);
+    return (fn_cur, fn_prev + fn_cur);
+}
+
+func swap_i64(p: (i64, i64)) -> (i64, i64) {
+    let (a, b) = p;
+    return (b, a);
+}
+
+func sum_nested(v: ((i16, u8), i64)) -> i64 {
+    let ((x, y), z) = v;
+    return (x as i64) + (y as i64) + z;
+}
+
+func unpack_single(s: (i64,)) -> i64 {
+    let (v,) = s;
+    return v * 2;
+}
+
+func with_unit_tuple(t: ((), i64), z: ((), ())) -> ((), i64) {
+    let (_, n) = t;
+    let _ = z;
+    return ((), n + 5);
+}
+
+func ret_zero_slots() -> ((), ()) {
+    return ((), ());
+}
+
+func main() -> i64 {
+    let (q, r) = divmod(29, 6);
+    let divmod_sum = q * 10 + r;
+
+    let (f10, f11) = fib_pair(10);
+    let nest_res = sum_nested(((12, 8), 100));
+    let single_res = unpack_single((21,));
+    let (_, unit_val) = with_unit_tuple(((), 30), ret_zero_slots());
+
+    let mut p = (3, 7);
+    p = swap_i64(p);
+    let (pa, pb) = p;
+    let swap_sum = 'sw: {
+        let (pa, pb) = (pb, pa);
+        break 'sw pa * 10 + pb;
+    };
+
+    let w_seq = a + b where [a = 3, b = a * 4];
+    let w_typed = (wx + wy) as i64 where [(wx, wy): (i32, i32) = (7, 8)];
+    let w_empty = 9 where [];
+    let x = 100;
+    let w_shadow = (x + 1) where [x = 4];
+    let w_embedded = divmod_sum + (u + v where [u = 10, v = 20]);
+    let w_dm = wq * 10 + wr where [(wq, wr) = divmod(29, 6)];
+
+    let (bx, by) = 'blk: {
+        break 'blk (11, 22);
+    };
+
+    let mut flag = 0;
+    let (_, kept) = ('s1: { flag = 7; break 's1 99; }, 13);
+    let _ = 's2: { flag = flag + 5; break 's2 (1, 2); };
+    let wild_res = flag + kept;
+
+    return divmod_sum
+         + (f10 + f11)
+         + nest_res
+         + single_res
+         + unit_val
+         + swap_sum
+         + w_seq
+         + w_typed
+         + w_empty
+         + (x + w_shadow)
+         + w_embedded
+         + w_dm
+         + (bx + by)
+         + wild_res;
+}
+
+// === EXPECTED VM ===
+R0 = 745 (I64)

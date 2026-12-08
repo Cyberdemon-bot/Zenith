@@ -22,6 +22,7 @@ namespace {
             case Opcode::LoadConst: return "LoadConst";
             case Opcode::LoadImm:   return "LoadImm";
             case Opcode::Mov:       return "Mov";
+            case Opcode::MovN:      return "MovN";
             case Opcode::Add:       return "Add";
             case Opcode::Sub:       return "Sub";
             case Opcode::Mul:       return "Mul";
@@ -186,6 +187,9 @@ void Disassembler::DumpInstruction(const Module& module, uint16_t proto_id,
         auto [a, b, c] = inst.Extract<Format::iABC>();
         if (info.op == Opcode::Mov || info.op == Opcode::Neg || info.op == Opcode::LNot)
             os << "R" << static_cast<int>(a) << ", R" << static_cast<int>(b);
+        else if (info.op == Opcode::MovN)
+            os << "R" << static_cast<int>(a) << ", R" << static_cast<int>(b)
+               << ", " << static_cast<int>(c);
         else if (info.op == Opcode::Return)
             os << "R" << static_cast<int>(a) << ", " << static_cast<int>(b);
         else if (info.op == Opcode::Cast)

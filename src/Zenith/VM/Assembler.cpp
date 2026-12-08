@@ -100,6 +100,7 @@ namespace {
         if (name == "RemU")      return Opcode::RemU;
         if (name == "Neg")       return Opcode::Neg;
         if (name == "Mov")       return Opcode::Mov;
+        if (name == "MovN")      return Opcode::MovN;
         if (name == "LoadImm")   return Opcode::LoadImm;
         if (name == "Eq")        return Opcode::Eq;
         if (name == "Ne")        return Opcode::Ne;
@@ -356,6 +357,50 @@ bool Assembler::Assemble(ProtoBuilder& builder, std::string_view source, std::st
                     b = static_cast<uint8_t>(flag);
                 }
                 highestReg = std::max(highestReg, a);
+            }
+            else if (op == Opcode::MovN)
+            {
+                if (tokens.size() < 4)
+                {
+                    if (outError) *outError = "Line " + std::to_string(lineNo)
+                                              + ": MovN requires dst register, src register, and slot count";
+                    return false;
+                }
+                if (!ParseRegister(tokens[1], a))
+                {
+                    if (outError) *outError = "Line " + std::to_string(lineNo)
+                                              + ": Invalid register '" + std::string(tokens[1]) + "'";
+                    return false;
+                }
+                if (!ParseRegister(tokens[2], b))
+                {
+                    if (outError) *outError = "Line " + std::to_string(lineNo)
+                                              + ": Invalid register '" + std::string(tokens[2]) + "'";
+                    return false;
+                }
+                int count = 0;
+                auto [ptr, ec] = std::from_chars(tokens[3].data(),
+                                                tokens[3].data() + tokens[3].size(), count);
+                if (ec != std::errc() || ptr != tokens[3].data() + tokens[3].size() || count < 0 || count > 255)
+                {
+                    if (outError) *outError = "Line " + std::to_string(lineNo)
+                                              + ": Invalid slot count '" + std::string(tokens[3]) + "'";
+                    return false;
+                }
+                if (static_cast<uint16_t>(a) + count > INVALID_REG ||
+                    static_cast<uint16_t>(b) + count > INVALID_REG)
+                {
+                    if (outError) *outError = "Line " + std::to_string(lineNo)
+                                              + ": MovN register range exceeds limit";
+                    return false;
+                }
+                c = static_cast<uint8_t>(count);
+                if (c > 0)
+                    highestReg = std::max<uint8_t>({ highestReg,
+                        static_cast<uint8_t>(a + c - 1),
+                        static_cast<uint8_t>(b + c - 1) });
+                else
+                    highestReg = std::max({ highestReg, a, b });
             }
             else if (op == Opcode::Cast)
             {

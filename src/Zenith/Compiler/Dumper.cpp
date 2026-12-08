@@ -159,6 +159,7 @@ namespace Zenith {
             std::ostringstream& out,
             AstView ast,
             std::span<const CTType> node_types,
+            const TypeTable* types,
             uint32_t idx,
             int depth);
 
@@ -166,18 +167,20 @@ namespace Zenith {
             std::ostringstream& out,
             AstView ast,
             std::span<const CTType> node_types,
+            const TypeTable* types,
             uint32_t start,
             uint32_t count,
             int depth)
         {
             for (uint32_t i = 0; i < count; ++i)
-                DumpTreeNode(out, ast, node_types, ast.extra[start + i], depth);
+                DumpTreeNode(out, ast, node_types, types, ast.extra[start + i], depth);
         }
 
         void DumpTreeNode(
             std::ostringstream& out,
             AstView ast,
             std::span<const CTType> node_types,
+            const TypeTable* types,
             uint32_t idx,
             int depth)
         {
@@ -210,7 +213,7 @@ namespace Zenith {
                 if (child_idx != ERROR_NODE)
                 {
                     if (!has_children) { out << "\n"; has_children = true; }
-                    DumpTreeNode(out, ast, node_types, child_idx, depth + 1);
+                    DumpTreeNode(out, ast, node_types, types, child_idx, depth + 1);
                 }
             };
 
@@ -219,14 +222,14 @@ namespace Zenith {
                 if (count > 0)
                 {
                     if (!has_children) { out << "\n"; has_children = true; }
-                    DumpTreeList(out, ast, node_types, start, count, depth + 1);
+                    DumpTreeList(out, ast, node_types, types, start, count, depth + 1);
                 }
             };
 
             auto append_type_attr = [&]()
             {
                 if (!node_types.empty() && idx < node_types.size() && node_types[idx] != CTType::Unknown())
-                    out << " :type " << Utils::TypeToString(node_types[idx]);
+                    out << " :type " << Utils::FormatType(node_types[idx], types);
             };
 
             switch (node.type)
@@ -418,7 +421,7 @@ namespace Zenith {
 
     }
 
-    std::string Dumper::DumpDiagnostics(AstView ast, std::span<const Diagnostic> diagnostics, std::string_view phase)
+    std::string Dumper::DumpDiagnostics(AstView ast, std::span<const Diagnostic> diagnostics, std::string_view phase, const TypeTable* types)
     {
         if (diagnostics.empty())
             return std::format("[{}] No errors found.\n", phase);
@@ -430,7 +433,7 @@ namespace Zenith {
         {
             const auto& diag = diagnostics[i];
             const DiagDef& def = GetDiagDef(diag.diag);
-            out << std::format("[Error #{} E{:04}] {}\n", i + 1, def.code, FormatDiagnostic(diag));
+            out << std::format("[Error #{} E{:04}] {}\n", i + 1, def.code, FormatDiagnostic(diag, types));
             AppendSourceSnippet(out, ast, diag.token, diag.node, diag.use_node_span);
         }
         return out.str();
@@ -443,22 +446,22 @@ namespace Zenith {
         if (resolved_root == ERROR_NODE)
             return "(Error: No Program node found)\n";
 
-        DumpTreeNode(out, ast, {}, resolved_root, 0);
+        DumpTreeNode(out, ast, {}, nullptr, resolved_root, 0);
         return out.str();
     }
 
-    std::string Dumper::DumpTypedAst(AstView ast, std::span<const CTType> node_types, uint32_t root_idx)
+    std::string Dumper::DumpTypedAst(AstView ast, std::span<const CTType> node_types, const TypeTable* types, uint32_t root_idx)
     {
         std::ostringstream out;
         uint32_t resolved_root = FindProgramRoot(ast, root_idx);
         if (resolved_root == ERROR_NODE)
             return "(Error: No Program node found)\n";
 
-        DumpTreeNode(out, ast, node_types, resolved_root, 0);
+        DumpTreeNode(out, ast, node_types, types, resolved_root, 0);
         return out.str();
     }
 
-    std::string Dumper::DumpTypes(AstView ast, std::span<const CTType> node_types)
+    std::string Dumper::DumpTypes(AstView ast, std::span<const CTType> node_types, const TypeTable* types)
     {
         if (node_types.size() <= 1)
             return "[TypeChecker] No node types recorded.\n";
@@ -483,9 +486,9 @@ namespace Zenith {
             std::string node_str = std::format("Node[{:02}]", i);
             std::string tok_str  = std::format("Tok[{:02}]: '{}'", node.start_token, tok_lit);
             std::string ast_str  = "[" + std::string(NodeTypeName(node.type)) + "]";
-            std::string_view ct_str = (node_types[i] == CTType::Unknown())
-                ? std::string_view("<none>")
-                : Utils::TypeToString(node_types[i]);
+            std::string ct_str = (node_types[i] == CTType::Unknown())
+                ? std::string("<none>")
+                : Utils::FormatType(node_types[i], types);
 
             out << std::left
                 << std::setw(10) << node_str

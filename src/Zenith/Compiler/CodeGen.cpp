@@ -1,6 +1,7 @@
 #include "Zenith/Compiler/CodeGen.h"
 #include "Zenith/Compiler/Node.h"
 #include "Zenith/Compiler/SignatureTable.h"
+#include "Zenith/Compiler/TypeTable.h"
 #include "Zenith/Compiler/Utils.h"
 #include "Zenith/Core/Assert.h"
 #include "Zenith/Core/Base.h"
@@ -30,6 +31,7 @@ namespace Zenith {
     bool CodeGen::Generate(TypedAstView ast, Module& out)
     {
         ZN_CORE_ASSERT(ast.signatures != nullptr, "TypedAstView signatures cannot be null");
+        ZN_CORE_ASSERT(ast.types != nullptr, "TypedAstView types cannot be null");
         Clear(); out.Clear(); m_Typed = ast;
         out.Reserve(static_cast<uint16_t>(m_Typed.signatures->Count()));
 
@@ -86,38 +88,51 @@ namespace Zenith {
 
     void CodeGen::PushScope()
     {
+        m_Context.scope_tops.push_back({m_Context.local_top,
+                                        m_Context.reg_top });
+        m_Context.local_top = m_Context.reg_top;
         ++m_Context.depth;
     }
 
     void CodeGen::PopScope()
     {
-        ZN_CORE_ASSERT(m_Context.depth > 0, "Scope underflow");
+        ZN_CORE_ASSERT(m_Context.depth > 0 && !m_Context.scope_tops.empty(), "Scope underflow");
         while (!m_Context.locals.empty() &&
                m_Context.locals.back().depth == m_Context.depth)
-        {
-            const auto& top = m_Context.locals.back();
-            if (top.type != CTType::Unit()) m_Context.local_top = top.reg;
             m_Context.locals.pop_back();
-        }
-        m_Context.reg_top = m_Context.local_top;
+        const auto saved = m_Context.scope_tops.back();        
+        m_Context.scope_tops.pop_back();
+        m_Context.local_top = saved.local_top;
+        m_Context.reg_top = saved.reg_top;
         --m_Context.depth;
     }
 
-    uint8_t CodeGen::AllocLocal(uint32_t node)
+    uint16_t CodeGen::SlotCount(CTType type) const
     {
-        if (m_Context.local_top >= INVALID_REG) return AddError(node, DiagType::RegisterOverflow);
-        uint8_t reg = static_cast<uint8_t>(m_Context.local_top++);
-        m_Context.reg_top = std::max(m_Context.reg_top, m_Context.local_top);
-        m_Context.max_regs = std::max(m_Context.max_regs, m_Context.reg_top);
-        return reg;
+        return m_Typed.types->SlotCount(type);
     }
 
-    uint8_t CodeGen::AllocTemp(uint32_t node)
+    uint8_t CodeGen::AllocLocal(uint32_t node, uint16_t slots)
     {
-        if (m_Context.reg_top >= INVALID_REG) return AddError(node, DiagType::RegisterOverflow);
-        uint8_t reg = static_cast<uint8_t>(m_Context.reg_top++);
+        if (slots == 0) return 0;
+        if (static_cast<uint32_t>(m_Context.local_top) + slots > INVALID_REG)
+            return AddError(node, DiagType::RegisterOverflow);
+        uint8_t base = static_cast<uint8_t>(m_Context.local_top);
+        m_Context.local_top += slots;
+        m_Context.reg_top = std::max(m_Context.reg_top, m_Context.local_top);
         m_Context.max_regs = std::max(m_Context.max_regs, m_Context.reg_top);
-        return reg;
+        return base;
+    }
+
+    uint8_t CodeGen::AllocTemp(uint32_t node, uint16_t slots)
+    {
+        if (slots == 0) return 0;
+        if (static_cast<uint32_t>(m_Context.reg_top) + slots > INVALID_REG)
+            return AddError(node, DiagType::RegisterOverflow);
+        uint8_t base = static_cast<uint8_t>(m_Context.reg_top);
+        m_Context.reg_top += slots;
+        m_Context.max_regs = std::max(m_Context.max_regs, m_Context.reg_top);
+        return base;
     }
 
     const LocalVar* CodeGen::FindLocal(std::string_view name) const
@@ -239,6 +254,20 @@ namespace Zenith {
         if (type == CTType::F32()) v.SetAs<Type::F32>(static_cast<float>(val));
         else v.SetAs<Type::F64>(val);
         EmitLoadConst(dst, v, node);
+    }
+
+    void CodeGen::EmitCopy(uint8_t dst, uint8_t src, uint16_t slots)
+    {
+        if (slots == 0 || dst == src) return;
+        ZN_CORE_ASSERT(static_cast<uint32_t>(dst) + slots <= INVALID_REG &&
+                       static_cast<uint32_t>(src) + slots <= INVALID_REG,
+                       "Copy register range out of bounds");
+        if (slots == 1)
+            m_Builder.CommitInstruction(
+                Instruction::Make<Format::iABC>(Opcode::Mov, dst, src, uint8_t(0)));
+        else
+            m_Builder.CommitInstruction(
+                Instruction::Make<Format::iABC>(Opcode::MovN, dst, src, static_cast<uint8_t>(slots)));
     }
 
     uint8_t CodeGen::AddError(uint32_t node, DiagType diag)

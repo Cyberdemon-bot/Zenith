@@ -2,6 +2,7 @@
 #include "Zenith/Compiler/CodeGen.h"
 #include "Zenith/Compiler/Node.h"
 #include "Zenith/Compiler/SignatureTable.h"
+#include "Zenith/Compiler/TypeTable.h"
 #include "Zenith/Compiler/Utils.h"
 #include "Zenith/Core/Assert.h"
 #include "Zenith/Core/Base.h"
@@ -91,7 +92,13 @@ namespace Zenith {
         };
 
         if (func.decl_node == ERROR_NODE) return;
-        if (func.params.size() > INVALID_REG)
+
+        uint16_t param_slots = 0;
+        for (CTType p : func.params)
+            param_slots += SlotCount(p);
+        uint16_t ret_slots = SlotCount(func.ret_type);
+
+        if (param_slots > INVALID_REG || ret_slots > INVALID_REG)
         {
             AddError(func.decl_node, DiagType::RegisterOverflow);
             return;
@@ -101,19 +108,23 @@ namespace Zenith {
         const auto& sign = GetNode(decl.sign).data.func_sign;
 
         PushScope();
+        uint16_t offset = 0;
         for (uint32_t i = 0; i < func.params.size(); ++i)
         {
             const uint32_t param_node = ListItem(sign.params, i);
             std::string_view param_name = GetName(GetNode(param_node).data.param.name);
+            uint16_t slots = SlotCount(func.params[i]);
             m_Context.locals.push_back(LocalVar
             {
                 .name = param_name,
                 .depth = m_Context.depth,
-                .reg = static_cast<uint8_t>(i),
+                .reg = (slots == 0) ? uint8_t(0) : static_cast<uint8_t>(offset),
                 .type = func.params[i],
             });
+            offset += slots;
         }
-        m_Context.local_top = m_Context.reg_top = m_Context.max_regs = static_cast<uint16_t>(func.params.size());
+        m_Context.local_top = m_Context.reg_top = param_slots;
+        m_Context.max_regs = std::max(param_slots, ret_slots);
 
         CompileBlock(decl.body, 0, "", false);
         if (m_Func.failed) return;
@@ -124,11 +135,49 @@ namespace Zenith {
                     Opcode::Return, uint8_t(0), uint8_t(0), uint8_t(0)));
 
         PopScope();
-        ZN_CORE_ASSERT(m_Context.depth == 0 && m_Scopes.empty(), "Unbalanced scope after function");
+        ZN_CORE_ASSERT(m_Context.depth == 0 && m_Context.scope_tops.empty() && m_Scopes.empty(),
+                       "Unbalanced scope after function");
 
-        m_Builder.SetNumParams(static_cast<uint8_t>(func.params.size()));
-        m_Builder.SetNumReturn(func.ret_type == CTType::Unit() ? 0 : 1);
+        m_Builder.SetNumParams(static_cast<uint8_t>(param_slots));
+        m_Builder.SetNumReturn(static_cast<uint8_t>(ret_slots));
         m_Builder.SetMaxRegs(static_cast<uint8_t>(m_Context.max_regs));
+    }
+
+    void CodeGen::BindPattern(uint32_t pattern_node, uint8_t base_reg, CTType type)
+    {
+        const auto& n = GetNode(pattern_node);
+        switch (n.type)
+        {
+            case NodeType::IdentPattern:
+            {
+                const uint32_t ident_node = n.data.ident_pattern.ident;
+                m_Context.locals.push_back(LocalVar
+                {
+                    .name = GetName(ident_node),
+                    .depth = m_Context.depth,
+                    .reg = (SlotCount(type) == 0) ? uint8_t(0) : base_reg,
+                    .type = type,
+                });
+                break;
+            }
+            case NodeType::Wildcard:
+                break;
+            case NodeType::TuplePattern:
+            {
+                const uint32_t count = ListCount(pattern_node);
+                uint16_t offset = 0;
+                for (uint32_t i = 0; i < count; ++i)
+                {
+                    CTType elem_type = m_Typed.types->GetTuple(type)[i];
+                    BindPattern(ListItem(pattern_node, i), static_cast<uint8_t>(base_reg + offset), elem_type);
+                    offset += SlotCount(elem_type);
+                }
+                break;
+            }
+            default:
+                ZN_CORE_ASSERT(false, "Unsupported binding pattern");
+                break;
+        }
     }
 
     void CodeGen::CompilePattern(uint32_t pattern_node, uint32_t value_node, CTType value_type, uint32_t diag_node)
@@ -136,37 +185,32 @@ namespace Zenith {
         if (m_Func.failed) return;
 
         const auto& n = GetNode(pattern_node);
+        uint16_t slots = SlotCount(value_type);
+
         switch (n.type)
         {
             case NodeType::IdentPattern:
+            case NodeType::TuplePattern:
             {
-                const uint32_t ident_node = n.data.ident_pattern.ident;
-                uint8_t var_reg = (value_type == CTType::Unit()) ? 0 : AllocLocal(diag_node);
+                uint8_t base_reg = AllocLocal(diag_node, slots);
                 if (m_Func.failed) return;
                 if (value_node != ERROR_NODE)
                 {
-                    CompileExpr(value_node, var_reg);
+                    CompileExpr(value_node, base_reg);
                     if (m_Func.failed) return;
                 }
-
-                m_Context.locals.push_back(LocalVar
-                {
-                    .name = GetName(ident_node),
-                    .depth = m_Context.depth,
-                    .reg = var_reg,
-                    .type = value_type,
-                });
+                BindPattern(pattern_node, base_reg, value_type);
                 break;
             }
             case NodeType::Wildcard:
             {
                 if (value_node != ERROR_NODE)
                 {
-                    if (value_type == CTType::Unit()) CompileExpr(value_node, 0);
+                    if (slots == 0) CompileExpr(value_node, 0);
                     else
                     {
                         TempGuard guard(m_Context.reg_top);
-                        uint8_t tmp = AllocTemp(value_node);
+                        uint8_t tmp = AllocTemp(value_node, slots);
                         if (m_Func.failed) return;
                         CompileExpr(value_node, tmp);
                     }
@@ -197,12 +241,13 @@ namespace Zenith {
                 const auto& as = n.data.assign;
                 const LocalVar* var = FindLocal(GetName(as.target));
                 ZN_CORE_ASSERT(var != nullptr, "Undefined local variable");
-                CompileExpr(as.value, (var->type == CTType::Unit()) ? 0 : var->reg);
+                CompileExpr(as.value, (SlotCount(var->type) == 0) ? uint8_t(0) : var->reg);
                 break;
             }
             case NodeType::ReturnStmt:
             {
-                if (m_Func.ret_type == CTType::Unit())
+                uint16_t ret_slots = SlotCount(m_Func.ret_type);
+                if (ret_slots == 0)
                 {
                     if (n.data.child != ERROR_NODE)
                     {
@@ -218,7 +263,7 @@ namespace Zenith {
                     uint8_t ret_reg = CompileOperand(n.data.child);
                     if (m_Func.failed) return;
                     m_Builder.CommitInstruction(
-                        Instruction::Make<Format::iABC>(Opcode::Return, ret_reg, uint8_t(1), uint8_t(0)));
+                        Instruction::Make<Format::iABC>(Opcode::Return, ret_reg, static_cast<uint8_t>(ret_slots), uint8_t(0)));
                 }
                 break;
             }
@@ -246,11 +291,12 @@ namespace Zenith {
             case NodeType::ExprStmt:
             {
                 const uint32_t expr = n.data.child;
-                if (TypeOf(expr) == CTType::Unit()) CompileExpr(expr, 0);
+                uint16_t slots = SlotCount(TypeOf(expr));
+                if (slots == 0) CompileExpr(expr, 0);
                 else
                 {
                     TempGuard guard(m_Context.reg_top);
-                    uint8_t tmp = AllocTemp(expr);
+                    uint8_t tmp = AllocTemp(expr, slots);
                     if (m_Func.failed) return;
                     CompileExpr(expr, tmp);
                 }
@@ -381,17 +427,10 @@ namespace Zenith {
             {
                 const auto* var = FindLocal(GetName(node));
                 ZN_CORE_ASSERT(var != nullptr, "Undefined local variable");
-                if (var->type != CTType::Unit() && dst != var->reg)
-                    m_Builder.CommitInstruction(
-                        Instruction::Make<Format::iABC>(
-                            Opcode::Mov, dst, var->reg, uint8_t(0)));
+                EmitCopy(dst, var->reg, SlotCount(var->type));
                 break;
             }
-            case NodeType::Tuple:
-            {
-                ZN_CORE_ASSERT(ListCount(node) == 0, "Non-unit tuple is unsupported");
-                break;
-            }
+            case NodeType::Tuple: CompileTuple(node, dst); break;
             case NodeType::Decimal:    EmitFloatConst(dst, n.data.f64, TypeOf(node), node); break;
             case NodeType::Integer:    EmitIntConst(dst, n.data.i64, TypeOf(node), node); break;
             case NodeType::ParenExpr:  CompileExpr(n.data.child, dst); break;
@@ -399,6 +438,7 @@ namespace Zenith {
             case NodeType::UnaryExpr:  CompileUnary(node, dst); break;
             case NodeType::CastExpr:   CompileCast(node, dst); break;
             case NodeType::CallExpr:   CompileCall(node, dst); break;
+            case NodeType::WhereExpr:  CompileWhere(node, dst); break;
             
             case NodeType::BlockExpr:  CompileBlock(node, dst, "", true); break;
             case NodeType::IfExpr:     CompileIf(node, dst); break;
@@ -418,6 +458,42 @@ namespace Zenith {
             }
             default: ZN_CORE_ASSERT(false, "Unexpected expression node"); return;
         }
+    }
+
+    void CodeGen::CompileTuple(uint32_t node, uint8_t dst)
+    {
+        const uint32_t count = ListCount(node);
+        uint16_t offset = 0;
+        for (uint32_t i = 0; i < count; ++i)
+        {
+            uint32_t elem = ListItem(node, i);
+            uint16_t elem_slots = SlotCount(TypeOf(elem));
+            CompileExpr(elem, (elem_slots == 0) ? uint8_t(0) : static_cast<uint8_t>(dst + offset));
+            if (m_Func.failed) return;
+            offset += elem_slots;
+        }
+    }
+
+    void CodeGen::CompileWhere(uint32_t node, uint8_t dst)
+    {
+        const auto& w = GetNode(node).data.where_expr;
+        uint32_t count = (w.bindings != ERROR_NODE) ? ListCount(w.bindings) : 0;
+        if (count == 0)
+        {
+            CompileExpr(w.expr, dst);
+            return;
+        }
+
+        PushScope();
+        for (uint32_t i = 0; i < count; ++i)
+        {
+            uint32_t b_idx = ListItem(w.bindings, i);
+            const auto& b = GetNode(b_idx).data.binding;
+            CompilePattern(b.pattern, b.value, TypeOf(b_idx), b_idx);
+            if (m_Func.failed) break;
+        }
+        if (!m_Func.failed) CompileExpr(w.expr, dst);
+        PopScope();
     }
 
     void CodeGen::CompileCast(uint32_t node, uint8_t dst)
@@ -452,11 +528,14 @@ namespace Zenith {
         ZN_CORE_ASSERT(callee.has_value(), "Unknown function");
 
         const uint32_t arg_count = ListCount(call.args);
-        const bool has_ret = (callee->ret_type != CTType::Unit());
-        const uint16_t window_size = std::max<uint16_t>(static_cast<uint16_t>(arg_count), has_ret ? 1 : 0);
+        uint16_t total_arg_slots = 0;
+        for (CTType p : callee->params)
+            total_arg_slots += SlotCount(p);
+        const uint16_t ret_slots = SlotCount(callee->ret_type);
+        const uint16_t window_size = std::max(total_arg_slots, ret_slots);
 
         const uint16_t base = m_Context.reg_top;
-        if (base + window_size > INVALID_REG)
+        if (static_cast<uint32_t>(base) + window_size > INVALID_REG)
         {
             AddError(node, DiagType::RegisterOverflow);
             return;
@@ -464,22 +543,23 @@ namespace Zenith {
         m_Context.max_regs = std::max<uint16_t>(m_Context.max_regs, base + window_size);
 
         TempGuard guard(m_Context.reg_top);
+        uint16_t offset = 0;
         for (uint32_t i = 0; i < arg_count; ++i)
         {
-            uint8_t arg_reg = static_cast<uint8_t>(base + i);
-            m_Context.reg_top = static_cast<uint16_t>(base + i + 1);
-            CompileExpr(ListItem(call.args, i), arg_reg);
+            uint32_t arg = ListItem(call.args, i);
+            uint16_t arg_slots = SlotCount(callee->params[i]);
+            uint8_t arg_reg = (arg_slots == 0) ? uint8_t(0) : static_cast<uint8_t>(base + offset);
+            m_Context.reg_top = static_cast<uint16_t>(base + offset + arg_slots);
+            CompileExpr(arg, arg_reg);
             if (m_Func.failed) return;
+            offset += arg_slots;
         }
 
         m_Builder.CommitInstruction(
             Instruction::Make<Format::iABx>(
                 Opcode::Call, static_cast<uint8_t>(base), callee->protoId));
 
-        if (has_ret && dst != base)
-            m_Builder.CommitInstruction(
-                Instruction::Make<Format::iABC>(
-                    Opcode::Mov, dst, static_cast<uint8_t>(base), uint8_t(0)));
+        EmitCopy(dst, static_cast<uint8_t>(base), ret_slots);
     }
 
     void CodeGen::CompileUnary(uint32_t node, uint8_t dst)
@@ -600,7 +680,7 @@ namespace Zenith {
             return var->reg;
         }
 
-        uint8_t temp = AllocTemp(expr);
+        uint8_t temp = AllocTemp(expr, SlotCount(TypeOf(expr)));
         if (temp == INVALID_REG) return INVALID_REG;
 
         CompileExpr(expr, temp);

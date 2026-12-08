@@ -35,6 +35,7 @@ DIAG(ArgTypeMismatch,      233, Error, "Argument type mismatch: expected '{expec
 DIAG(AssignTypeMismatch,   234, Error, "Assignment type mismatch: expected '{expected}', got '{actual}'")
 DIAG(BreakTypeMismatch,    235, Error, "Break value type mismatch: expected '{expected}', got '{actual}'")
 DIAG(MissingReturn,        236, Error, "Function '{0}' must return a value")
+DIAG(PatternMismatch,      237, Error, "Cannot unpack type '{actual}' into {0}")
 
 // Statement & Control Flow 
 DIAG(ImmutableAssignment,  240, Error, "Cannot assign twice to immutable variable '{0}'")

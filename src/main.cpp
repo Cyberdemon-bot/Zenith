@@ -97,7 +97,7 @@ func main() -> i64 {
         auto typed = checker.Validate(ast);
         if (checker.HasErrors())
         {
-            std::cerr << Zenith::Dumper::DumpDiagnostics(ast, checker.Diagnostics(), "TypeChecker");
+            std::cerr << Zenith::Dumper::DumpDiagnostics(ast, checker.Diagnostics(), "TypeChecker", typed.types);
             return 1;
         }
 
@@ -105,7 +105,7 @@ func main() -> i64 {
         Zenith::CodeGen codegen;
         if (!codegen.Generate(typed, *mod))
         {
-            std::cerr << Zenith::Dumper::DumpDiagnostics(ast, codegen.Diagnostics(), "CodeGen");
+            std::cerr << Zenith::Dumper::DumpDiagnostics(ast, codegen.Diagnostics(), "CodeGen", typed.types);
             return 1;
         }
 

@@ -68,7 +68,27 @@ namespace Zenith {
         constexpr uint8_t Slot() const noexcept { return uint8_t(raw >> 24); }
 
         template<Format F>
-        auto Extract() const noexcept 
+        static constexpr size_t FormatArity() noexcept
+        {
+            if constexpr (F == Format::iNone)                           return 0;
+            else if constexpr (F == Format::iAx)                        return 1;
+            else if constexpr (F == Format::iABx || F == Format::iAsBx) return 2;
+            else if constexpr (F == Format::iABC)                       return 3;
+        }
+
+        template<Format F, size_t N = FormatArity<F>()>
+        constexpr auto Extract() const noexcept
+        {
+            static_assert(N <= FormatArity<F>(), "Too many operands extracted for format");
+            auto full = ExtractAll<F>();
+            return [&]<size_t... Is>(std::index_sequence<Is...>) {
+                return std::tuple{ std::get<Is>(full)... };
+            }(std::make_index_sequence<N>{});
+        }
+
+    private:
+        template<Format F>
+        constexpr auto ExtractAll() const noexcept
         {
             if constexpr (F == Format::iNone) return std::tuple<>{};
             else if constexpr (F == Format::iABC)
@@ -81,8 +101,6 @@ namespace Zenith {
             else if constexpr (F == Format::iAx)
                 return std::tuple{ uint32_t(raw & 0xFFFFFFu) };
         }
-
-    private:
         template<Format F, typename Tuple, size_t... Is>
         static constexpr uint32_t Pack(uint32_t slot, const Tuple& t,
                                     std::index_sequence<Is...>) noexcept 

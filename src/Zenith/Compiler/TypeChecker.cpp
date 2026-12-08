@@ -93,7 +93,8 @@ namespace Zenith {
     {
         m_Ast = {};
         m_Table.Clear();
-        m_Solver.Reset();
+        m_Types.Clear();
+        m_Solver.Reset(&m_Types);
         m_CurrentDepth = 0;
         m_NextProtoId = 0;
         m_MainProtoId = INVALID_PROTO;
@@ -142,13 +143,26 @@ namespace Zenith {
                 AddError(type_node, { DiagType::UnknownTypeName, name });
                 return SetNodeType(type_node, CTType::Error());
             }
-            // Phase 4+: composite and reference types
             case NodeType::TupleType:
             {
-                if (ListCount(type_node) == 0) return SetNodeType(type_node, CTType::Unit());
-                AddError(type_node, { DiagType::UnsupportedFeature, "tuple types" });
-                return SetNodeType(type_node, CTType::Error());
+                uint32_t count = ListCount(type_node);
+                if (count == 0) return SetNodeType(type_node, CTType::Unit());
+
+                const size_t base = m_Scratch.size();
+                bool has_err = false;
+                for (uint32_t i = 0; i < count; ++i)
+                {
+                    CTType elem = ResolveTypeNode(ListItem(type_node, i));
+                    if (elem.IsError()) has_err = true;
+                    m_Scratch.push_back(elem);
+                }
+                CTType result = has_err
+                    ? CTType::Error()
+                    : m_Types.InternTuple({ m_Scratch.data() + base, count });
+                m_Scratch.resize(base);
+                return SetNodeType(type_node, result);
             }
+            // Phase 4+: composite and reference types
             case NodeType::RefType:
             {
                 AddError(type_node, { DiagType::UnsupportedFeature, "reference types" });

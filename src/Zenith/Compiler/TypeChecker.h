@@ -5,6 +5,7 @@
 #include "Zenith/Compiler/CTType.h"
 #include "Zenith/Compiler/Diagnostic.h"
 #include "Zenith/Compiler/SignatureTable.h"
+#include "Zenith/Compiler/TypeTable.h"
 #include "Zenith/Compiler/Constraint.h"
 
 #include <cstdint>
@@ -44,6 +45,7 @@ namespace Zenith {
         AstView ast;
         std::span<const CTType> node_types;
         const SignatureTable* signatures = nullptr;
+        const TypeTable* types = nullptr;
         uint16_t main_proto_id = INVALID_PROTO;
     };
 
@@ -61,6 +63,7 @@ namespace Zenith {
     private:
         AstView m_Ast{};
         SignatureTable m_Table;
+        TypeTable m_Types;
         ConstraintSolver m_Solver;
         uint32_t m_CurrentDepth = 0;
         uint32_t m_NextProtoId = 0;

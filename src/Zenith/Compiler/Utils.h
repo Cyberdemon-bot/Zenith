@@ -3,10 +3,12 @@
 #include "Zenith/Compiler/Ast.h"
 #include "Zenith/Compiler/CTType.h"
 #include "Zenith/Compiler/Node.h"
+#include "Zenith/Compiler/TypeTable.h"
 
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <string>
 #include <string_view>
 
 namespace Zenith {
@@ -35,6 +37,37 @@ namespace Zenith {
         }
 
 
+
+        inline void AppendType(std::string& out, CTType type, const TypeTable* types)
+        {
+            if (!type.IsTuple())
+            {
+                out += TypeToString(type);
+                return;
+            }
+            if (!types)
+            {
+                out += "<tuple>";
+                return;
+            }
+
+            auto elems = types->GetTuple(type);
+            out += '(';
+            for (size_t i = 0; i < elems.size(); ++i)
+            {
+                if (i > 0) out += ", ";
+                AppendType(out, elems[i], types);
+            }
+            if (elems.size() == 1) out += ',';
+            out += ')';
+        }
+
+        inline std::string FormatType(CTType type, const TypeTable* types = nullptr)
+        {
+            std::string out;
+            AppendType(out, type, types);
+            return out;
+        }
 
         constexpr bool IsSignedInteger(CTType type) noexcept
         {
@@ -86,6 +119,7 @@ namespace Zenith {
 
         constexpr bool ValidatePrimitiveCast(CTType src, CTType dst) noexcept
         {
+            if (src.IsTuple() || dst.IsTuple()) return false;
             if (src == dst) return true;
             if (IsNumeric(src) && IsNumeric(dst)) return true;
             if (src == CTType::Bool() && IsInteger(dst)) return true;
@@ -214,6 +248,27 @@ namespace Zenith {
             if (idx >= ast.extra.size()) return false;
             out = ast.extra[idx];
             return true;
+        }
+
+        constexpr uint64_t Mix64(uint64_t x) noexcept
+        {
+            x ^= x >> 30;
+            x *= 0xbf58476d1ce4e5b9ULL;
+            x ^= x >> 27;
+            x *= 0x94d049bb133111ebULL;
+            x ^= x >> 31;
+            return x;
+        }
+
+        constexpr uint64_t HashTypes(std::span<const CTType> elems) noexcept
+        {
+            uint64_t h = Mix64(elems.size());
+            for (CTType t : elems)
+            {
+                uint64_t word = (static_cast<uint64_t>(t.kind) << 32) | t.id;
+                h = Mix64(h ^ (word + 0x9e3779b97f4a7c15ULL));
+            }
+            return h;
         }
     }
 }

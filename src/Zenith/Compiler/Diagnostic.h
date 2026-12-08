@@ -11,6 +11,8 @@
 
 namespace Zenith {
 
+    class TypeTable;
+
     enum class Severity : uint8_t
     {
         Error,
@@ -120,5 +122,5 @@ namespace Zenith {
         bool m_Truncated = false;
     };
 
-    std::string FormatDiagnostic(const Diagnostic& diag);
+    std::string FormatDiagnostic(const Diagnostic& diag, const TypeTable* types = nullptr);
 }

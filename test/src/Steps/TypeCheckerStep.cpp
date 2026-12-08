@@ -13,7 +13,7 @@ TypeCheckerStep::Result TypeCheckerStep::Run(Zenith::AstView ast)
         res.typed = m_Checker.Validate(ast);
     }
     res.hasErrors = m_Checker.HasErrors();
-    res.errors = StepUtils::CollectDiagnostics(ast, m_Checker.Diagnostics());
+    res.errors = StepUtils::CollectDiagnostics(ast, m_Checker.Diagnostics(), res.typed.types);
     return res;
 }
 
@@ -24,7 +24,7 @@ std::string TypeCheckerStep::Dump(Zenith::TypedAstView typed, float* outTimeMs)
     {
         ZN_PROFILE_SCOPE(&elapsed);
         dumped = Diff::Trim(Diff::NormalizeNewlines(
-            Zenith::Dumper::DumpTypedAst(typed.ast, typed.node_types)));
+            Zenith::Dumper::DumpTypedAst(typed.ast, typed.node_types, typed.types)));
     }
     if (outTimeMs) *outTimeMs = elapsed;
     return dumped;

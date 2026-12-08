@@ -13,7 +13,7 @@ namespace Zenith {
     enum class Opcode : uint8_t 
     {
         LoadConst = 0,
-        LoadImm, Mov,     
+        LoadImm, Mov, MovN,     
         Add, Sub, Mul, Div, 
         DivS, DivU, RemS, RemU, Neg,
         Eq, Ne, Lt, Le, LNot, Cast,
@@ -79,6 +79,7 @@ namespace Zenith {
          { Opcode::LoadConst, Format::iABx,  Type::None },
          { Opcode::LoadImm,   Format::iAsBx, Type::None },
          { Opcode::Mov,       Format::iABC,  Type::None },
+         { Opcode::MovN,      Format::iABC,  Type::None },
 
          { Opcode::Add,       Format::iABC,  Type::U32, Type::U64, Type::F32, Type::F64 },
          { Opcode::Sub,       Format::iABC,  Type::U32, Type::U64, Type::F32, Type::F64 },
