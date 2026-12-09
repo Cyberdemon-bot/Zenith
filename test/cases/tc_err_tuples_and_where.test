@@ -17,7 +17,7 @@ func main() {
 
     let cast1 = (1, 2) as (i64, i64);
     let cast2 = (1, 2) as i64;
-    let eq_tup = (1, 2) == (3, 4);
+    let lt_tup = (1, 2) < (3, 4);
     let add_tup = (1, 2) + (3, 4);
     let neg_tup = -(1, 2);
 
@@ -37,9 +37,9 @@ func main() {
 13:27 Cannot unpack type 'i64' into 2-element tuple pattern
 17:17 Invalid type cast from '(i64, i64)' to '(i64, i64)'
 18:17 Invalid type cast from '(i64, i64)' to 'i64'
-19:18 Invalid operand type '(i64, i64)' for operator '=='
-20:19 Invalid operand type '(i64, i64)' for operator '+'
 21:19 Invalid operand type '(i64, i64)' for operator '-'
+19:18 Invalid operand type '(i64, i64)' for operator '<'
+20:19 Invalid operand type '(i64, i64)' for operator '+'
 
 // === EXPECTED TYPES ===
 (Program
@@ -231,9 +231,9 @@ func main() {
       )
       (LetStmt :type <error>
         (IdentPattern :mut false :type <error>
-          (Identifier "eq_tup" :type <error>)
+          (Identifier "lt_tup" :type <error>)
         )
-        (BinaryExpr :op "==" :type <error>
+        (BinaryExpr :op "<" :type <error>
           (Tuple :type (i64, i64)
             (Integer 1 :type i64)
             (Integer 2 :type i64)

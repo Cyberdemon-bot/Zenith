@@ -26,6 +26,6 @@ func main() {
 18:13 Literal out of range for 'u8'
 21:5 Cannot assign twice to immutable variable 'imm'
 3:5 Invalid operand type 'bool' for operator '+'
-9:5 Invalid operand type '(i64, i64)' for operator '+'
 12:5 Invalid operand type 'unit' for operator '+'
 6:5 Invalid operand type 'f64' for operator '%'
+9:5 Invalid operand type '(i64, i64)' for operator '+'

@@ -14,6 +14,7 @@
 #include <optional>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace Zenith {
 
@@ -651,6 +652,59 @@ namespace Zenith {
             EmitTruncIfNeeded(dst, op_ct);
     }
 
+    void CodeGen::EmitTupleEq(CTType type, uint8_t dst, uint8_t lhs, uint8_t rhs, bool is_ne, uint32_t node)
+    {
+        std::vector<std::pair<CTType, uint16_t>> leaves;
+        uint16_t cur_offset = 0;
+
+        auto collect = [&](auto& self, CTType ty) -> void
+        {
+            if (ty == CTType::Unit()) return;
+            if (ty.IsTuple())
+            {
+                for (CTType elem : m_Typed.types->GetTuple(ty))
+                    self(self, elem);
+                return;
+            }
+            leaves.emplace_back(ty, cur_offset);
+            ++cur_offset;
+        };
+        collect(collect, type);
+
+        if (leaves.empty())
+        {
+            m_Builder.CommitInstruction(
+                Instruction::Make<Format::iAsBx>(Opcode::LoadImm, dst, static_cast<int16_t>(is_ne ? 0 : 1)));
+            return;
+        }
+
+        std::vector<uint32_t> early_jmps;
+        early_jmps.reserve(leaves.size() - 1);
+
+        const Opcode cmp_op = is_ne ? Opcode::Ne : Opcode::Eq;
+        const Opcode jmp_op = is_ne ? Opcode::Jnz : Opcode::Jz;
+
+        for (size_t i = 0; i < leaves.size(); ++i)
+        {
+            const auto [leaf_ct, offset] = leaves[i];
+            const uint8_t l_reg = static_cast<uint8_t>(lhs + offset);
+            const uint8_t r_reg = static_cast<uint8_t>(rhs + offset);
+
+            m_Builder.CommitInstruction(
+                Instruction::Make<Format::iABC>(cmp_op, ToVMType(leaf_ct), dst, l_reg, r_reg));
+
+            if (i + 1 < leaves.size())
+                early_jmps.push_back(EmitJump(jmp_op, dst));
+        }
+
+        const uint32_t end_pc = m_Builder.GetCodeSize();
+        for (uint32_t jmp_pc : early_jmps)
+        {
+            PatchJump(jmp_pc, end_pc, node);
+            if (m_Func.failed) return;
+        }
+    }
+
     void CodeGen::CompileBinary(uint32_t node, uint8_t dst)
     {
         const auto& bin = GetNode(node).data.binary;
@@ -677,7 +731,15 @@ namespace Zenith {
         uint8_t rhs = CompileOperand(bin.rhs);
         if (m_Func.failed) return;
 
-        EmitBinaryOp(bin.op, TypeOf(bin.lhs), dst, lhs, rhs);
+        CTType lhs_ct = TypeOf(bin.lhs);
+        if ((bin.op == Operator::Eq || bin.op == Operator::Ne) &&
+            (lhs_ct == CTType::Unit() || lhs_ct.IsTuple()))
+        {
+            EmitTupleEq(lhs_ct, dst, lhs, rhs, bin.op == Operator::Ne, node);
+            return;
+        }
+
+        EmitBinaryOp(bin.op, lhs_ct, dst, lhs, rhs);
     }
 
     uint8_t CodeGen::CompileOperand(uint32_t expr)

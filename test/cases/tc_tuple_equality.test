@@ -1,0 +1,180 @@
+// === INPUT: SOURCE ===
+func make_pair() -> (i32, u8) {
+    return (10, 20);
+}
+
+func noop() {}
+
+func main() {
+    let u_eq = () == ();
+    let u_ne = noop() != ();
+
+    let lit_eq = (1, 2) == (3, 4);
+    let p = make_pair();
+    let ctx_rhs = p == (1, 2);
+    let ctx_lhs = (1, 2) == p;
+
+    let nested = ((1, true), ((), 2.5)) == ((1, true), ((), 2.5));
+    let single = (1,) != (2,);
+    let zero_tup = ((), ()) == ((), ());
+}
+// === EXPECTED TYPES ===
+(Program
+  (FuncDecl :type (i32, u8)
+    (FuncSign :type (i32, u8)
+      (Identifier "make_pair" :type (i32, u8))
+      (ArgList)
+      (TupleType :type (i32, u8)
+        (NamedType "i32" :type i32)
+        (NamedType "u8" :type u8)
+      )
+    )
+    (BlockExpr :type unit
+      (ReturnStmt :type unit
+        (Tuple :type (i32, u8)
+          (Integer 10 :type i32)
+          (Integer 20 :type u8)
+        )
+      )
+    )
+  )
+  (FuncDecl :type unit
+    (FuncSign :type unit
+      (Identifier "noop" :type unit)
+      (ArgList)
+    )
+    (BlockExpr :type unit)
+  )
+  (FuncDecl :type unit
+    (FuncSign :type unit
+      (Identifier "main" :type unit)
+      (ArgList)
+    )
+    (BlockExpr :type unit
+      (LetStmt :type bool
+        (IdentPattern :mut false :type bool
+          (Identifier "u_eq" :type bool)
+        )
+        (BinaryExpr :op "==" :type bool
+          (Tuple :type unit)
+          (Tuple :type unit)
+        )
+      )
+      (LetStmt :type bool
+        (IdentPattern :mut false :type bool
+          (Identifier "u_ne" :type bool)
+        )
+        (BinaryExpr :op "!=" :type bool
+          (CallExpr :type unit
+            (Identifier "noop")
+            (ArgList)
+          )
+          (Tuple :type unit)
+        )
+      )
+      (LetStmt :type bool
+        (IdentPattern :mut false :type bool
+          (Identifier "lit_eq" :type bool)
+        )
+        (BinaryExpr :op "==" :type bool
+          (Tuple :type (i64, i64)
+            (Integer 1 :type i64)
+            (Integer 2 :type i64)
+          )
+          (Tuple :type (i64, i64)
+            (Integer 3 :type i64)
+            (Integer 4 :type i64)
+          )
+        )
+      )
+      (LetStmt :type (i32, u8)
+        (IdentPattern :mut false :type (i32, u8)
+          (Identifier "p" :type (i32, u8))
+        )
+        (CallExpr :type (i32, u8)
+          (Identifier "make_pair")
+          (ArgList)
+        )
+      )
+      (LetStmt :type bool
+        (IdentPattern :mut false :type bool
+          (Identifier "ctx_rhs" :type bool)
+        )
+        (BinaryExpr :op "==" :type bool
+          (Identifier "p" :type (i32, u8))
+          (Tuple :type (i32, u8)
+            (Integer 1 :type i32)
+            (Integer 2 :type u8)
+          )
+        )
+      )
+      (LetStmt :type bool
+        (IdentPattern :mut false :type bool
+          (Identifier "ctx_lhs" :type bool)
+        )
+        (BinaryExpr :op "==" :type bool
+          (Tuple :type (i32, u8)
+            (Integer 1 :type i32)
+            (Integer 2 :type u8)
+          )
+          (Identifier "p" :type (i32, u8))
+        )
+      )
+      (LetStmt :type bool
+        (IdentPattern :mut false :type bool
+          (Identifier "nested" :type bool)
+        )
+        (BinaryExpr :op "==" :type bool
+          (Tuple :type ((i64, bool), (unit, f64))
+            (Tuple :type (i64, bool)
+              (Integer 1 :type i64)
+              (Bool true :type bool)
+            )
+            (Tuple :type (unit, f64)
+              (Tuple :type unit)
+              (Decimal 2.5 :type f64)
+            )
+          )
+          (Tuple :type ((i64, bool), (unit, f64))
+            (Tuple :type (i64, bool)
+              (Integer 1 :type i64)
+              (Bool true :type bool)
+            )
+            (Tuple :type (unit, f64)
+              (Tuple :type unit)
+              (Decimal 2.5 :type f64)
+            )
+          )
+        )
+      )
+      (LetStmt :type bool
+        (IdentPattern :mut false :type bool
+          (Identifier "single" :type bool)
+        )
+        (BinaryExpr :op "!=" :type bool
+          (Tuple :type (i64,)
+            (Integer 1 :type i64)
+          )
+          (Tuple :type (i64,)
+            (Integer 2 :type i64)
+          )
+        )
+      )
+      (LetStmt :type bool
+        (IdentPattern :mut false :type bool
+          (Identifier "zero_tup" :type bool)
+        )
+        (BinaryExpr :op "==" :type bool
+          (Tuple :type (unit, unit)
+            (Tuple :type unit)
+            (Tuple :type unit)
+          )
+          (Tuple :type (unit, unit)
+            (Tuple :type unit)
+            (Tuple :type unit)
+          )
+        )
+      )
+    )
+  )
+)

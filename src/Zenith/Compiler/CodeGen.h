@@ -115,6 +115,7 @@ namespace Zenith {
         void EmitFloatConst(uint8_t dst, double val, CTType type, uint32_t node);
         void EmitCopy(uint8_t dst, uint8_t src, uint16_t slots);
         void EmitBinaryOp(Operator op, CTType op_ct, uint8_t dst, uint8_t lhs, uint8_t rhs);
+        void EmitTupleEq(CTType type, uint8_t dst, uint8_t lhs, uint8_t rhs, bool is_ne, uint32_t node);
 
         // scope management
         void PushScope();

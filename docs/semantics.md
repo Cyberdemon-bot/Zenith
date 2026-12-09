@@ -64,7 +64,7 @@ All binary operators require both operands to have the **exact same type** (no i
 |---|---|---|---|
 | Arithmetic | `+`, `-`, `*`, `/` | Any numeric (`i8`–`i64`, `u8`–`u64`, `f32`, `f64`) | Same as operand |
 | Modulo | `%` | Integer only (`i8`–`i64`, `u8`–`u64`) | Same as operand |
-| Equality | `==`, `!=` | Numeric or `bool` (`unit` disallowed) | `bool` |
+| Equality | `==`, `!=` | Numeric, `bool`, `unit`, or tuples (recursively) | `bool` |
 | Ordering | `<`, `<=`, `>`, `>=` | Numeric only | `bool` |
 | Logical | `and`, `or`, `!` | `bool` only (`and`/`or` short-circuit) | `bool` |
 | Unary negation | `-` | Signed numeric (`i8`–`i64`, `f32`, `f64`; unsigned disallowed) | Same as operand |
@@ -126,7 +126,7 @@ All binary operators require both operands to have the **exact same type** (no i
 
 #### Tuples
 - **Opaque representation (no ABI / layout guarantee):** Unlike `struct` (which is byte-identical to native ABI), a tuple `(T1, T2, ...)` makes **no memory-layout or ABI guarantee**. The compiler and VM have full control over its physical representation (in Phase 3.5, flattened into $\sum \text{slots}(T_i)$ consecutive registers, where `unit` = 0 slots and scalar = 1 slot). Tuples have deep copy semantics and no identity.
-- **No casting or reshaping:** `as` casts and structural reinterpretation on tuples are forbidden (e.g., `((i64, i64), i64)` cannot be cast to `(i64, i64, i64)` or to a struct). Tuple type equality is strictly structural (same arity and matching element types at every nesting level). Equality (`==`, `!=`) and ordering operators are not supported on tuples in Phase 3.5.
+- **No casting or ordering; structural equality supported:** `as` casts, structural reinterpretation, and ordering operators (`<`, `<=`, `>`, `>=`) on tuples are forbidden (e.g., `((i64, i64), i64)` cannot be cast to `(i64, i64, i64)` or to a struct). Tuple type equality is strictly structural (same arity and matching element types at every nesting level). Value equality (`==`, `!=`) is supported recursively across tuples and `unit` (left-to-right eager evaluation of both operands, element-wise short-circuiting with IEEE-754 float semantics).
 - **Value-level immutability (no `.0` indexing):** Tuple elements cannot be indexed directly or mutated in place, and no implicit reference to an element can be taken. A `mut` variable holding a tuple can only be rebound as a whole (`t = (3, 4);`). Elements are extracted solely by pattern matching.
 - **1-tuple symmetry:** `()` is `unit` (expression/type only); `(expr)` / `(T)` / `(p)` is grouping; `(expr,)` / `(T,)` / `(p,)` denotes a 1-element tuple.
 
@@ -581,6 +581,9 @@ These must never be violated:
 ---
 
 ## 14. Changelog
+
+### 2026-12-09
+- Enabled structural value equality (`==`, `!=`) for `unit` and nested/compound tuples (`CanCompareEq`, deep groundness via `HasUnresolvedVar` in `ConstraintSolver::SolveBinaryOp`, eager-operand + leaf short-circuit `EmitTupleEq`).
 
 ### 2026-12-08
 - Completed Phase 3.5 **Tuples, Patterns, `where [...]` & Multi-Return** end-to-end across `TypeTable`, `ConstraintSolver` (`HasUnresolvedVar`, `PoisonVars`, watermarked `Resolve`), `TypeChecker` (`PatternMismatch`), `CodeGen` (`ScopeFrame` live-temp safety, multi-slot `AllocLocal`/`AllocTemp`, `EmitCopy`, `BindPattern`, `CompileTuple`, `CompileWhere`), and multi-return `Call`/`Return`.

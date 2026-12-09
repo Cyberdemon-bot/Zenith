@@ -11,7 +11,7 @@ func noop() {}
 
 func main() {
     let neg_u8: u8 = -1;
-    let bad_eq = noop() == noop();
+    let bad_lt = noop() < noop();
 
     'blk: {
         break;
@@ -32,7 +32,7 @@ func main() {
 16:9 'break' outside of loop or block
 21:15 Break value type mismatch: expected 'unit', got 'i64'
 24:24 Let binding type mismatch: expected 'i64', got 'unit'
-13:18 Invalid operand type 'unit' for operator '=='
+13:18 Invalid operand type 'unit' for operator '<'
 
 // === EXPECTED TYPES ===
 (Program
@@ -93,9 +93,9 @@ func main() {
       )
       (LetStmt :type <error>
         (IdentPattern :mut false :type <error>
-          (Identifier "bad_eq" :type <error>)
+          (Identifier "bad_lt" :type <error>)
         )
-        (BinaryExpr :op "==" :type <error>
+        (BinaryExpr :op "<" :type <error>
           (CallExpr :type unit
             (Identifier "noop")
             (ArgList)

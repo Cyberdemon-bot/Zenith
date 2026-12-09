@@ -1,0 +1,82 @@
+// === INPUT: SOURCE ===
+func make_pair() -> (i32, u8) {
+    return (7, 8);
+}
+
+func noop() {}
+
+func main() -> i64 {
+    let u_eq = () == ();
+    let u_ne = noop() != ();
+    let z_eq = ((), ()) == ((), ());
+    let z_ne = ((), ()) != ((), ());
+
+    let f_eq = (10, 20, 30) == (10, 20, 30);
+    let f_first = (10, 20, 30) == (99, 20, 30);
+    let f_last = (10, 20, 30) == (10, 20, 99);
+    let f_ne_true = (10, 20, 30) != (10, 99, 30);
+    let f_ne_false = (10, 20, 30) != (10, 20, 30);
+
+    let s_eq = (42,) == (42,);
+    let s_ne = (42,) != (43,);
+    let s_false = (42,) == (43,);
+
+    let a: (i8, u16, bool, f64) = (-5, 500, true, 1.5);
+    let b: (i8, u16, bool, f64) = (-5, 500, true, 1.5);
+    let c: (i8, u16, bool, f64) = (-5, 500, false, 1.5);
+    let mix_eq = a == b;
+    let mix_ne = a != c;
+
+    let n1: ((i64, bool), ((), f64)) = ((1, true), ((), 2.5));
+    let n2: ((i64, bool), ((), f64)) = ((1, true), ((), 2.5));
+    let n3: ((i64, bool), ((), f64)) = ((1, true), ((), 3.5));
+    let nest_eq = n1 == n2;
+    let nest_false = n1 == n3;
+    let nest_ne = n1 != n3;
+
+    let nan = 0.0 / 0.0;
+    let nan_eq = (nan, 1) == (nan, 1);
+    let nan_ne = (nan, 1) != (nan, 1);
+    let nan_second = (1, nan) == (1, nan);
+
+    let p = make_pair();
+    let ctx_lhs = (7, 8) == p;
+    let ctx_rhs = p != (7, 9);
+
+    let mut trace = 0;
+    let se_unit = 'lu: {
+        trace = trace * 10 + 1;
+        break 'lu;
+    } == 'ru: {
+        trace = trace * 10 + 2;
+        break 'ru;
+    };
+    let se_tup_eq = ('lt: {
+        trace = trace * 10 + 3;
+        break 'lt 1;
+    }, 10) == ('rt: {
+        trace = trace * 10 + 4;
+        break 'rt 2;
+    }, 10);
+    let se_tup_ne = ('ln: {
+        trace = trace * 10 + 5;
+        break 'ln 1;
+    }, 10) != ('rn: {
+        trace = trace * 10 + 6;
+        break 'rn 2;
+    }, 10);
+
+    let all_ok = u_eq and !u_ne and z_eq and !z_ne
+             and f_eq and !f_first and !f_last and f_ne_true and !f_ne_false
+             and s_eq and s_ne and !s_false
+             and mix_eq and mix_ne
+             and nest_eq and !nest_false and nest_ne
+             and !nan_eq and nan_ne and !nan_second
+             and ctx_lhs and ctx_rhs
+             and se_unit and !se_tup_eq and se_tup_ne;
+
+    return trace + (if all_ok => 1000000 else => 0);
+}
+
+// === EXPECTED VM ===
+R0 = 1123456 (I64)

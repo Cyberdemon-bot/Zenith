@@ -271,8 +271,8 @@ namespace Zenith {
             CTType res = Resolve(c.result);
             if (!res.IsVar() && res != CTType::Error())
             {
-                Unify(opnd, res);
-                return true;
+                if (Unify(opnd, res))
+                    return true;
             }
         }
 
@@ -306,10 +306,10 @@ namespace Zenith {
 
         l = Resolve(c.lhs);
         r = Resolve(c.rhs);
-        if (!l.IsVar() && !r.IsVar())
+        if (!HasUnresolvedVar(l) && !HasUnresolvedVar(r))
         {
             m_Done[idx] = true;
-            CTType res_type = Utils::CheckBinaryOp(c.op, l, r);
+            CTType res_type = Utils::CheckBinaryOp(c.op, l, r, m_Types);
             if (!res_type)
             {
                 c.diag.diag = DiagType::OperandTypeMismatch;
@@ -331,11 +331,10 @@ namespace Zenith {
         if (Utils::IsArithmeticOp(c.op))
         {
             CTType res = Resolve(c.result);
-            if (!res.IsVar() && res != CTType::Error())
+            if (!res.IsVar() && res != CTType::Error() && (l != res || r != res))
             {
-                Unify(l, res);
-                Unify(r, res);
-                return true;
+                if (Unify(l, res) && Unify(r, res))
+                    return true;
             }
         }
 

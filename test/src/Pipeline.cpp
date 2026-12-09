@@ -1,4 +1,5 @@
 #include "Pipeline.h"
+#include "Watchdog.h"
 
 #include <algorithm>
 #include <array>
@@ -149,7 +150,7 @@ PipelinePlan Pipeline::Plan(const TestCase& tc)
     return plan;
 }
 
-PipelineResult Pipeline::Run(const TestCase& tc, bool collectAllOutputs)
+PipelineResult Pipeline::Run(const TestCase& tc, bool collectAllOutputs, Watchdog* watchdog)
 {
     PipelineResult result;
 
@@ -170,6 +171,7 @@ PipelineResult Pipeline::Run(const TestCase& tc, bool collectAllOutputs)
         {
             case Stage::Parse:
             {
+                if (watchdog) watchdog->SetStage("Parse");
                 auto res = m_AstStep.Run(tc.inputSource);
                 result.timings.push_back({ "Parse", res.timeMs });
                 ast = res.ast;
@@ -192,6 +194,7 @@ PipelineResult Pipeline::Run(const TestCase& tc, bool collectAllOutputs)
 
             case Stage::TypeCheck:
             {
+                if (watchdog) watchdog->SetStage("Check");
                 auto res = m_TypeCheckerStep.Run(ast);
                 result.timings.push_back({ "Check", res.timeMs });
                 typed = res.typed;
@@ -214,6 +217,7 @@ PipelineResult Pipeline::Run(const TestCase& tc, bool collectAllOutputs)
 
             case Stage::CodeGen:
             {
+                if (watchdog) watchdog->SetStage("CodeGen");
                 auto res = m_CompileStep.Run(typed);
                 result.timings.push_back({ "CodeGen", res.timeMs });
                 if (res.hasErrors)
@@ -235,6 +239,7 @@ PipelineResult Pipeline::Run(const TestCase& tc, bool collectAllOutputs)
 
             case Stage::Assemble:
             {
+                if (watchdog) watchdog->SetStage("Asm");
                 auto res = m_VmStep.Assemble(tc.inputSource);
                 result.timings.push_back({ "Asm", res.timeMs });
                 if (!res.success)
@@ -256,6 +261,7 @@ PipelineResult Pipeline::Run(const TestCase& tc, bool collectAllOutputs)
 
             case Stage::Execute:
             {
+                if (watchdog) watchdog->SetStage("Exec");
                 auto res = m_VmStep.Execute(module, tc.expectedVm);
                 result.timings.push_back({ "Exec", res.timeMs });
                 if (!res.success)

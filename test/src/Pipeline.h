@@ -11,6 +11,8 @@
 #include <utility>
 #include <vector>
 
+class Watchdog;
+
 enum class Artifact
 {
     Source,
@@ -54,7 +56,7 @@ public:
     static Artifact InputKindToArtifact(InputKind kind);
     static PipelinePlan Plan(const TestCase& tc);
 
-    PipelineResult Run(const TestCase& tc, bool collectAllOutputs = false);
+    PipelineResult Run(const TestCase& tc, bool collectAllOutputs = false, Watchdog* watchdog = nullptr);
 
 private:
     AstStep m_AstStep;

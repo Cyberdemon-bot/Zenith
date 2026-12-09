@@ -1,6 +1,7 @@
 #include "Tester.h"
 #include "Diff.h"
 #include "Pipeline.h"
+#include "Watchdog.h"
 #include "Zenith/Core/ProfileTimer.h"
 
 #include <algorithm>
@@ -111,7 +112,7 @@ std::vector<TestCase> Tester::LoadCases(const fs::path& dir, const std::string& 
     return cases;
 }
 
-TestResult Tester::RunCase(const TestCase& tc, const Options& opt, size_t nameWidth)
+TestResult Tester::RunCase(const TestCase& tc, const Options& opt, size_t nameWidth, Watchdog* watchdog)
 {
     if (!tc.loadError.empty())
     {
@@ -132,14 +133,16 @@ TestResult Tester::RunCase(const TestCase& tc, const Options& opt, size_t nameWi
 
     {
         ZN_PROFILE_SCOPE(&caseTimeMs);
+        if (watchdog) watchdog->Begin(tc.name.c_str(), "Init");
         try
         {
-            res = pipeline.Run(tc, opt.update || opt.dump);
+            res = pipeline.Run(tc, opt.update || opt.dump, watchdog);
         }
         catch (const std::exception& e)
         {
             res.fatalError = "Exception in test pipeline: " + std::string(e.what());
         }
+        if (watchdog) watchdog->End();
     }
 
     if (opt.dump)
@@ -256,10 +259,11 @@ int Tester::Run(const Options& opt)
     std::vector<std::string> failed;
 
     {
+        Watchdog watchdog(opt.timeoutMs);
         ZN_PROFILE_SCOPE(&totalSuiteTimeMs);
         for (const auto& tc : cases)
         {
-            switch (RunCase(tc, opt, nameWidth))
+            switch (RunCase(tc, opt, nameWidth, &watchdog))
             {
                 case TestResult::Pass:    ++passed; break;
                 case TestResult::Updated: ++updated; break;
@@ -284,6 +288,7 @@ void Tester::PrintUsage()
         << "Usage: test [dir] [options]\n"
         << "  dir               directory with *.test files, searched recursively (default: test/cases)\n"
         << "  -f, --filter STR  run only tests whose name contains STR\n"
+        << "  -t, --timeout MS  per-stage timeout in ms, 0 to disable (default: 2000)\n"
         << "  -u, --update      rewrite expectations with the actual output\n"
         << "  -d, --dump        print the actual errors and AST/VM of every test\n"
         << "      --no-color    disable colored output\n"

@@ -178,7 +178,22 @@ namespace Zenith {
             }
         }
 
-        constexpr CTType CheckBinaryOp(Operator op, CTType lhs, CTType rhs) noexcept
+        inline bool CanCompareEq(CTType type, const TypeTable* types) noexcept
+        {
+            if (IsNumeric(type) || type == CTType::Bool() || type == CTType::Unit())
+                return true;
+            if (type.IsTuple())
+            {
+                if (!types) return false;
+                for (CTType elem : types->GetTuple(type))
+                    if (!CanCompareEq(elem, types))
+                        return false;
+                return true;
+            }
+            return false;
+        }
+
+        inline CTType CheckBinaryOp(Operator op, CTType lhs, CTType rhs, const TypeTable* types = nullptr) noexcept
         {
             if (lhs != rhs) return CTType::Error();
 
@@ -193,7 +208,7 @@ namespace Zenith {
                     return IsInteger(lhs) ? lhs : CTType::Error();
                 case Operator::Eq:
                 case Operator::Ne:
-                    return (IsNumeric(lhs) || lhs == CTType::Bool()) ? CTType::Bool() : CTType::Error();
+                    return CanCompareEq(lhs, types) ? CTType::Bool() : CTType::Error();
                 case Operator::Lt:
                 case Operator::Lte:
                 case Operator::Gt:
