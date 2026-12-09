@@ -24,9 +24,7 @@ namespace Zenith {
                 {
                     const auto& bin = n.data.binary;
                     if (bin.op == Operator::And || bin.op == Operator::Or)
-                    {
                         m_Lowerings[i] = LoweringKind::ShortCircuit;
-                    }
                     else if (bin.op == Operator::Eq || bin.op == Operator::Ne)
                     {
                         ZN_CORE_ASSERT(bin.lhs < ast.node_types.size(), "Invalid binary lhs node");
@@ -35,10 +33,7 @@ namespace Zenith {
                             ? LoweringKind::StructuralEq
                             : LoweringKind::Intrinsic;
                     }
-                    else
-                    {
-                        m_Lowerings[i] = LoweringKind::Intrinsic;
-                    }
+                    else m_Lowerings[i] = LoweringKind::Intrinsic;
                     break;
                 }
                 case NodeType::UnaryExpr:

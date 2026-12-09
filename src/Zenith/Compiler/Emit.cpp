@@ -251,10 +251,7 @@ namespace Zenith {
                     if (m_Func.failed) return;
                     EmitBinaryOp(as.op, var->type, var->reg, var->reg, rhs);
                 }
-                else
-                {
-                    CompileExpr(as.value, (SlotCount(var->type) == 0) ? uint8_t(0) : var->reg);
-                }
+                else CompileExpr(as.value, (SlotCount(var->type) == 0) ? uint8_t(0) : var->reg);
                 break;
             }
             case NodeType::ReturnStmt:
@@ -268,7 +265,8 @@ namespace Zenith {
                         if (m_Func.failed) return;
                     }
                     m_Builder.CommitInstruction(
-                        Instruction::Make<Format::iABC>(Opcode::Return, uint8_t(0), uint8_t(0), uint8_t(0)));
+                        Instruction::Make<Format::iABC>(
+                            Opcode::Return, uint8_t(0), uint8_t(0), uint8_t(0)));
                 }
                 else
                 {
@@ -276,7 +274,8 @@ namespace Zenith {
                     uint8_t ret_reg = CompileOperand(n.data.child);
                     if (m_Func.failed) return;
                     m_Builder.CommitInstruction(
-                        Instruction::Make<Format::iABC>(Opcode::Return, ret_reg, static_cast<uint8_t>(ret_slots), uint8_t(0)));
+                        Instruction::Make<Format::iABC>(
+                            Opcode::Return, ret_reg, static_cast<uint8_t>(ret_slots), uint8_t(0)));
                 }
                 break;
             }
@@ -523,14 +522,14 @@ namespace Zenith {
         if (dst_ct == CTType::Bool())
         {
             m_Builder.CommitInstruction(
-                Instruction::Make<Format::iABC>(Opcode::Cast, dst, dst, static_cast<uint8_t>(CastKind::ToBool)));
+                Instruction::Make<Format::iABC>(
+                    Opcode::Cast, dst, dst, static_cast<uint8_t>(CastKind::ToBool)));
             return;
         }
         if (auto kind = FindNumericCast(ToVMType(src_ct), ToVMType(dst_ct)))
-        {
             m_Builder.CommitInstruction(
-                Instruction::Make<Format::iABC>(Opcode::Cast, dst, dst, static_cast<uint8_t>(*kind)));
-        }
+                Instruction::Make<Format::iABC>(
+                    Opcode::Cast, dst, dst, static_cast<uint8_t>(*kind)));
         EmitTruncIfNeeded(dst, dst_ct);
     }
 
@@ -678,7 +677,8 @@ namespace Zenith {
         if (leaves.empty())
         {
             m_Builder.CommitInstruction(
-                Instruction::Make<Format::iAsBx>(Opcode::LoadImm, dst, static_cast<int16_t>(is_ne ? 0 : 1)));
+                Instruction::Make<Format::iAsBx>(
+                    Opcode::LoadImm, dst, static_cast<int16_t>(is_ne ? 0 : 1)));
             return;
         }
 
@@ -695,7 +695,8 @@ namespace Zenith {
             const uint8_t r_reg = static_cast<uint8_t>(rhs + offset);
 
             m_Builder.CommitInstruction(
-                Instruction::Make<Format::iABC>(cmp_op, ToVMType(leaf_ct), dst, l_reg, r_reg));
+                Instruction::Make<Format::iABC>(
+                    cmp_op, ToVMType(leaf_ct), dst, l_reg, r_reg));
 
             if (i + 1 < leaves.size())
                 early_jmps.push_back(EmitJump(jmp_op, dst));
