@@ -3,17 +3,18 @@
 
 #include "Zenith/Core/ProfileTimer.h"
 
-CompileStep::Result CompileStep::Run(Zenith::TypedAstView typed)
+CompileStep::Result CompileStep::Run(Zenith::AstView ast)
 {
     Result res;
     auto mod = Zenith::CreateRef<Zenith::Module>();
     bool ok = false;
     {
         ZN_PROFILE_SCOPE(&res.timeMs);
-        ok = m_CodeGen.Generate(typed, *mod);
+        ast = m_Lowerer.Lower(ast);
+        ok = m_CodeGen.Generate(ast, *mod);
     }
     res.hasErrors = !ok || m_CodeGen.HasErrors();
-    res.errors = StepUtils::CollectDiagnostics(typed.ast, m_CodeGen.Diagnostics());
+    res.errors = StepUtils::CollectDiagnostics(ast, m_CodeGen.Diagnostics());
     if (!res.hasErrors)
         res.module = std::move(mod);
     return res;

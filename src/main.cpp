@@ -7,6 +7,7 @@
 
 #include "Zenith/Compiler/CodeGen.h"
 #include "Zenith/Compiler/Dumper.h"
+#include "Zenith/Compiler/Lowerer.h"
 #include "Zenith/Compiler/Parser.h"
 #include "Zenith/Compiler/SignatureTable.h"
 #include "Zenith/Compiler/TypeChecker.h"
@@ -94,18 +95,21 @@ func main() -> i64 {
         }
 
         Zenith::TypeChecker checker;
-        auto typed = checker.Validate(ast);
+        ast = checker.Validate(ast);
         if (checker.HasErrors())
         {
-            std::cerr << Zenith::Dumper::DumpDiagnostics(ast, checker.Diagnostics(), "TypeChecker", typed.types);
+            std::cerr << Zenith::Dumper::DumpDiagnostics(ast, checker.Diagnostics(), "TypeChecker");
             return 1;
         }
 
+        Zenith::Lowerer lowerer;
+        ast = lowerer.Lower(ast);
+
         auto mod = Zenith::CreateRef<Zenith::Module>();
         Zenith::CodeGen codegen;
-        if (!codegen.Generate(typed, *mod))
+        if (!codegen.Generate(ast, *mod))
         {
-            std::cerr << Zenith::Dumper::DumpDiagnostics(ast, codegen.Diagnostics(), "CodeGen", typed.types);
+            std::cerr << Zenith::Dumper::DumpDiagnostics(ast, codegen.Diagnostics(), "CodeGen");
             return 1;
         }
 
@@ -127,7 +131,7 @@ func main() -> i64 {
             return 1;
         }
 
-        auto main_sig = typed.signatures->Find("main");
+        auto main_sig = ast.signatures->Find("main");
         PrintResult(state, main_sig ? main_sig->ret_type : Zenith::CTType::Unit());
         return 0;
     }

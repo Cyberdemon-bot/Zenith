@@ -1,4 +1,5 @@
 #include "Zenith/Compiler/CodeGen.h"
+#include "Zenith/Compiler/Lowerer.h"
 #include "Zenith/Compiler/Node.h"
 #include "Zenith/Compiler/SignatureTable.h"
 #include "Zenith/Compiler/TypeTable.h"
@@ -19,7 +20,7 @@ namespace Zenith {
 
     void CodeGen::Clear()
     {
-        m_Typed = {};
+        m_Ast = {};
         m_Builder.Clear();
         m_Errors.Clear();
         m_Context.Reset();
@@ -28,15 +29,16 @@ namespace Zenith {
         m_ConstCache.clear();
     }
 
-    bool CodeGen::Generate(TypedAstView ast, Module& out)
+    bool CodeGen::Generate(AstView ast, Module& out)
     {
-        ZN_CORE_ASSERT(ast.signatures != nullptr, "TypedAstView signatures cannot be null");
-        ZN_CORE_ASSERT(ast.types != nullptr, "TypedAstView types cannot be null");
-        Clear(); out.Clear(); m_Typed = ast;
-        out.Reserve(static_cast<uint16_t>(m_Typed.signatures->Count()));
+        ZN_CORE_ASSERT(ast.signatures != nullptr, "AstView signatures cannot be null");
+        ZN_CORE_ASSERT(ast.types != nullptr, "AstView types cannot be null");
+        ZN_CORE_ASSERT(ast.lowerings.size() == ast.nodes.size(), "AstView lowerings size mismatch");
+        Clear(); out.Clear(); m_Ast = ast;
+        out.Reserve(static_cast<uint16_t>(m_Ast.signatures->Count()));
 
         bool is_valid = true;
-        m_Typed.signatures->ForEach([this, &out, &is_valid](const FuncView& view)
+        m_Ast.signatures->ForEach([this, &out, &is_valid](const FuncView& view)
         {
             CompileFunc(view);
             if (m_Func.failed) { is_valid = false; return; }
@@ -44,28 +46,34 @@ namespace Zenith {
         });
 
         if (!is_valid || HasErrors()) return false;
-        if (m_Typed.main_proto_id != INVALID_PROTO)
-            out.SetEntry(m_Typed.main_proto_id);
+        if (m_Ast.main_proto_id != INVALID_PROTO)
+            out.SetEntry(m_Ast.main_proto_id);
         out.Freeze();
         return true;
     }
 
     const Node& CodeGen::GetNode(uint32_t idx) const
     {
-        ZN_CORE_ASSERT(idx < m_Typed.ast.nodes.size(), "Node index out of bounds");
-        return m_Typed.ast.nodes[idx];
+        ZN_CORE_ASSERT(idx < m_Ast.nodes.size(), "Node index out of bounds");
+        return m_Ast.nodes[idx];
     }
 
     CTType CodeGen::TypeOf(uint32_t idx) const
     {
-        ZN_CORE_ASSERT(idx < m_Typed.node_types.size(), "Node type index out of bounds");
-        return m_Typed.node_types[idx];
+        ZN_CORE_ASSERT(idx < m_Ast.node_types.size(), "Node type index out of bounds");
+        return m_Ast.node_types[idx];
+    }
+
+    LoweringKind CodeGen::LoweringOf(uint32_t idx) const
+    {
+        ZN_CORE_ASSERT(idx < m_Ast.lowerings.size(), "Node lowering index out of bounds");
+        return m_Ast.lowerings[idx];
     }
 
     std::string_view CodeGen::GetName(uint32_t node) const
     {
         std::string_view name;
-        [[maybe_unused]] bool ok = Utils::GetName(m_Typed.ast, node, name);
+        [[maybe_unused]] bool ok = Utils::GetName(m_Ast, node, name);
         ZN_CORE_ASSERT(ok, "Expected valid Identifier or Label node");
         return name;
     }
@@ -73,7 +81,7 @@ namespace Zenith {
     uint32_t CodeGen::ListCount(uint32_t list_node) const
     {
         uint32_t count = 0;
-        [[maybe_unused]] bool ok = Utils::ListCount(m_Typed.ast, list_node, count);
+        [[maybe_unused]] bool ok = Utils::ListCount(m_Ast, list_node, count);
         ZN_CORE_ASSERT(ok, "Invalid list node");
         return count;
     }
@@ -81,7 +89,7 @@ namespace Zenith {
     uint32_t CodeGen::ListItem(uint32_t list_node, uint32_t i) const
     {
         uint32_t item = 0;
-        [[maybe_unused]] bool ok = Utils::ListItem(m_Typed.ast, list_node, i, item);
+        [[maybe_unused]] bool ok = Utils::ListItem(m_Ast, list_node, i, item);
         ZN_CORE_ASSERT(ok, "Invalid list node or index out of bounds");
         return item;
     }
@@ -109,7 +117,7 @@ namespace Zenith {
 
     uint16_t CodeGen::SlotCount(CTType type) const
     {
-        return m_Typed.types->SlotCount(type);
+        return m_Ast.types->SlotCount(type);
     }
 
     uint8_t CodeGen::AllocLocal(uint32_t node, uint16_t slots)
@@ -272,9 +280,9 @@ namespace Zenith {
 
     uint8_t CodeGen::AddError(uint32_t node, DiagType diag)
     {
-        ZN_CORE_ASSERT(node < m_Typed.ast.nodes.size(), "Invalid node index");
-        const uint32_t token = m_Typed.ast.nodes[node].start_token;
-        ZN_CORE_ASSERT(token < m_Typed.ast.tokens.size(), "Invalid token index");
+        ZN_CORE_ASSERT(node < m_Ast.nodes.size(), "Invalid node index");
+        const uint32_t token = m_Ast.nodes[node].start_token;
+        ZN_CORE_ASSERT(token < m_Ast.tokens.size(), "Invalid token index");
 
         m_Errors.Push(Diagnostic
         {

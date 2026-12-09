@@ -423,7 +423,7 @@ namespace Zenith {
 
     }
 
-    std::string Dumper::DumpDiagnostics(AstView ast, std::span<const Diagnostic> diagnostics, std::string_view phase, const TypeTable* types)
+    std::string Dumper::DumpDiagnostics(AstView ast, std::span<const Diagnostic> diagnostics, std::string_view phase)
     {
         if (diagnostics.empty())
             return std::format("[{}] No errors found.\n", phase);
@@ -435,7 +435,7 @@ namespace Zenith {
         {
             const auto& diag = diagnostics[i];
             const DiagDef& def = GetDiagDef(diag.diag);
-            out << std::format("[Error #{} E{:04}] {}\n", i + 1, def.code, FormatDiagnostic(diag, types));
+            out << std::format("[Error #{} E{:04}] {}\n", i + 1, def.code, FormatDiagnostic(diag, ast.types));
             AppendSourceSnippet(out, ast, diag.token, diag.node, diag.use_node_span);
         }
         return out.str();
@@ -452,25 +452,25 @@ namespace Zenith {
         return out.str();
     }
 
-    std::string Dumper::DumpTypedAst(AstView ast, std::span<const CTType> node_types, const TypeTable* types, uint32_t root_idx)
+    std::string Dumper::DumpTypedAst(AstView ast, uint32_t root_idx)
     {
         std::ostringstream out;
         uint32_t resolved_root = FindProgramRoot(ast, root_idx);
         if (resolved_root == ERROR_NODE)
             return "(Error: No Program node found)\n";
 
-        DumpTreeNode(out, ast, node_types, types, resolved_root, 0);
+        DumpTreeNode(out, ast, ast.node_types, ast.types, resolved_root, 0);
         return out.str();
     }
 
-    std::string Dumper::DumpTypes(AstView ast, std::span<const CTType> node_types, const TypeTable* types)
+    std::string Dumper::DumpTypes(AstView ast)
     {
-        if (node_types.size() <= 1)
+        if (ast.node_types.size() <= 1)
             return "[TypeChecker] No node types recorded.\n";
 
         std::ostringstream out;
         out << "\n================ NODE TYPES DUMP ("
-            << (node_types.size() - 1) << " nodes) ================\n";
+            << (ast.node_types.size() - 1) << " nodes) ================\n";
         out << std::left
             << std::setw(10) << "NODE"
             << std::setw(26) << "TOKEN"
@@ -478,7 +478,7 @@ namespace Zenith {
             << "CT_TYPE\n";
         out << std::string(72, '-') << "\n";
 
-        for (size_t i = 1; i < node_types.size(); ++i)
+        for (size_t i = 1; i < ast.node_types.size(); ++i)
         {
             const auto& node = ast.nodes[i];
             std::string_view tok_lit = (node.start_token < ast.tokens.size())
@@ -488,9 +488,9 @@ namespace Zenith {
             std::string node_str = std::format("Node[{:02}]", i);
             std::string tok_str  = std::format("Tok[{:02}]: '{}'", node.start_token, tok_lit);
             std::string ast_str  = "[" + std::string(NodeTypeName(node.type)) + "]";
-            std::string ct_str = (node_types[i] == CTType::Unknown())
+            std::string ct_str = (ast.node_types[i] == CTType::Unknown())
                 ? std::string("<none>")
-                : Utils::FormatType(node_types[i], types);
+                : Utils::FormatType(ast.node_types[i], ast.types);
 
             out << std::left
                 << std::setw(10) << node_str

@@ -40,22 +40,13 @@ namespace Zenith {
         bool has_reachable_break = false;
     };
 
-    struct TypedAstView
-    {
-        AstView ast;
-        std::span<const CTType> node_types;
-        const SignatureTable* signatures = nullptr;
-        const TypeTable* types = nullptr;
-        uint16_t main_proto_id = INVALID_PROTO;
-    };
-
     class TypeChecker
     {
     public:
         TypeChecker() = default;
 
         void Clear();
-        TypedAstView Validate(AstView ast);
+        AstView Validate(AstView ast);
 
         bool HasErrors() const { return m_Errors.HasErrors(); }
         std::span<const Diagnostic> Diagnostics() const { return m_Errors.View(); }

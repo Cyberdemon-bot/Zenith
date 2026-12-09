@@ -12,14 +12,14 @@ class TypeCheckerStep
 public:
     struct Result
     {
-        Zenith::TypedAstView typed{};
+        Zenith::AstView ast{};
         std::vector<ErrorInfo> errors;
         bool hasErrors = false;
         float timeMs = 0.0f;
     };
 
     Result Run(Zenith::AstView ast);
-    static std::string Dump(Zenith::TypedAstView typed, float* outTimeMs = nullptr);
+    static std::string Dump(Zenith::AstView ast, float* outTimeMs = nullptr);
 
 private:
     Zenith::TypeChecker m_Checker;

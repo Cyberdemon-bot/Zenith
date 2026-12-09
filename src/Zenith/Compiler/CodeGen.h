@@ -1,7 +1,8 @@
 #pragma once
 
+#include "Zenith/Compiler/Ast.h"
 #include "Zenith/Compiler/CTType.h"
-#include "Zenith/Compiler/TypeChecker.h"
+#include "Zenith/Compiler/Diagnostic.h"
 #include "Zenith/VM/Proto.h"
 
 #include <cstdint>
@@ -73,12 +74,12 @@ namespace Zenith {
     {
     public:
         void Clear();
-        bool Generate(TypedAstView ast, Module& out);
+        bool Generate(AstView ast, Module& out);
 
         bool HasErrors() const { return m_Errors.HasErrors(); }
         std::span<const Diagnostic> Diagnostics() const { return m_Errors.View(); }
     private:
-        TypedAstView m_Typed{};
+        AstView m_Ast{};
         ProtoBuilder m_Builder;
         ErrorStack m_Errors;
         RegContext m_Context;
@@ -115,7 +116,7 @@ namespace Zenith {
         void EmitFloatConst(uint8_t dst, double val, CTType type, uint32_t node);
         void EmitCopy(uint8_t dst, uint8_t src, uint16_t slots);
         void EmitBinaryOp(Operator op, CTType op_ct, uint8_t dst, uint8_t lhs, uint8_t rhs);
-        void EmitTupleEq(CTType type, uint8_t dst, uint8_t lhs, uint8_t rhs, bool is_ne, uint32_t node);
+        void EmitStructuralEq(CTType type, uint8_t dst, uint8_t lhs, uint8_t rhs, bool is_ne, uint32_t node);
 
         // scope management
         void PushScope();
@@ -133,6 +134,7 @@ namespace Zenith {
         const LocalVar* FindLocal(std::string_view name) const;
 
         CTType TypeOf(uint32_t idx) const;
+        LoweringKind LoweringOf(uint32_t idx) const;
         const Node& GetNode(uint32_t idx) const;
         std::string_view GetName(uint32_t node) const;
         uint32_t ListCount(uint32_t list_node) const;

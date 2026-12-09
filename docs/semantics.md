@@ -1,6 +1,6 @@
 # Zenith Language Semantics
 
-**Last updated:** 2026-12-08
+**Last updated:** 2026-12-09
 
 ---
 
@@ -155,7 +155,7 @@ All binary operators require both operands to have the **exact same type** (no i
 
 | Tier | Storage | Used for | GC scan |
 |---|---|---|---|
-| Register | `Value[256]` per frame | Scalars, tuples, small structs | No |
+| Register | `Value[255]` per frame (`R0..R254`) | Scalars, tuples, small structs | No |
 | Arena | Frame-local byte buffer | Structs > 32B, escape | No |
 | GC heap | VM-managed | Arrays, strings, objects | Yes |
 
@@ -326,7 +326,7 @@ func divmod(a: i64, b: i64) -> (i64, i64) {
 }
 ```
 
-- Encoded as `Return a, count, 0` where `count` = number of return values (`0` for `unit`, `1` for Phase 3 scalar returns).
+- Encoded as `Return a, count, 0` where `count` = number of return values (`0` for `unit`, `1` for scalars, `SlotCount(ret_type)` for tuples).
 - Forward-copy safety: `a > 0` implies safe forward iteration.
 
 ### 5.3 All-paths return & Main function
@@ -435,14 +435,16 @@ func fast_hash(data: &[u8]) -> u64 { ... }
 
 ## 9. Compilation Strategy
 
-### 9.1 Phase 3 pipeline
+### 9.1 Compiler pipeline (Phase 3 / 3.5)
 
 ```
 Source
   ↓ [Lexer + Parser]    immutable flat DOD AST (AstView)
-AST
+AstView (Syntax)
   ↓ [TypeChecker]       signature collection, TypeTable interning, bidirectional check + ConstraintSolver, break/scope validation
-TypedAstView
+AstView (+ node_types)
+  ↓ [Lowerer]           linear semantic-strategy side-table pass (LoweringKind: Intrinsic, ShortCircuit, StructuralEq)
+AstView (+ lowerings)
   ↓ [CodeGen]           single-pass tree-walker (multi-slot tuples, TuplePattern, WhereExpr, compound assignment, arrow if / else-if)
 Frozen Module (Bytecode)
 ```
@@ -471,7 +473,7 @@ Not emitted in the current 24-byte `Proto`. Planned for Phase 3.5 / 4+ debugging
 - 32-bit instruction: 8-bit dispatch slot (`0..255`), 24-bit operands (`iNone`, `iABC`, `iABx`, `iAsBx`, `iAx`).
 - **58 / 256 dispatch slots** currently used across **25 opcodes** (see [vm.md](vm.md) for the full ISA spec):
   - **Slot Aliasing:** `I32→U32`, `I64→U64`, `REF→U64` on `Add`, `Sub`, `Mul`, `Eq`, `Ne`.
-  - **Signed/Unsigned split:** `DivS`/`DivU`, `RemS`/`RemU`, `Lt`, `Le`, `Neg`.
+  - **Signed/Unsigned split:** `DivS`/`DivU`, `RemS`/`RemU`, `Lt`, `Le` (`Neg` supports signed integer `I32`/`I64` and float `F32`/`F64` only).
   - **Floating-point:** `Div` (`F32`, `F64`), plus `F32`/`F64` variants on `Add`/`Sub`/`Mul`/`Neg`/`Eq`/`Ne`/`Lt`/`Le`.
   - **Multi-slot register copy:** `Opcode::MovN` (`iABC`) performs overlap-safe directional copy of `c` consecutive slots (`regs[b..b+c-1] -> regs[a..a+c-1]`).
   - **Type conversions:** single-slot `Opcode::Cast` (`iABC`) with 25 `CastKind` sub-opcodes.
@@ -583,7 +585,8 @@ These must never be violated:
 ## 14. Changelog
 
 ### 2026-12-09
-- Enabled structural value equality (`==`, `!=`) for `unit` and nested/compound tuples (`CanCompareEq`, deep groundness via `HasUnresolvedVar` in `ConstraintSolver::SolveBinaryOp`, eager-operand + leaf short-circuit `EmitTupleEq`).
+- Enabled structural value equality (`==`, `!=`) for `unit` and nested/compound tuples (`CanCompareEq`, deep groundness via `HasUnresolvedVar` in `ConstraintSolver::SolveBinaryOp`, eager-operand + leaf short-circuit `EmitStructuralEq`).
+- Unified compiler passes around a single `AstView` and added standalone `Lowerer` (`LoweringKind` side-table pass between `TypeChecker` and `CodeGen`).
 
 ### 2026-12-08
 - Completed Phase 3.5 **Tuples, Patterns, `where [...]` & Multi-Return** end-to-end across `TypeTable`, `ConstraintSolver` (`HasUnresolvedVar`, `PoisonVars`, watermarked `Resolve`), `TypeChecker` (`PatternMismatch`), `CodeGen` (`ScopeFrame` live-temp safety, multi-slot `AllocLocal`/`AllocTemp`, `EmitCopy`, `BindPattern`, `CompileTuple`, `CompileWhere`), and multi-return `Call`/`Return`.

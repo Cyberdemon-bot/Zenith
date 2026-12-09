@@ -162,7 +162,6 @@ PipelineResult Pipeline::Run(const TestCase& tc, bool collectAllOutputs, Watchdo
     }
 
     Zenith::AstView ast{};
-    Zenith::TypedAstView typed{};
     Zenith::Ref<const Zenith::Module> module;
 
     for (Stage stage : plan.stages)
@@ -197,13 +196,13 @@ PipelineResult Pipeline::Run(const TestCase& tc, bool collectAllOutputs, Watchdo
                 if (watchdog) watchdog->SetStage("Check");
                 auto res = m_TypeCheckerStep.Run(ast);
                 result.timings.push_back({ "Check", res.timeMs });
-                typed = res.typed;
+                ast = res.ast;
 
                 if (tc.hasTypes || (collectAllOutputs && !tc.hasDisasm && !tc.hasVm))
                 {
                     float dumpMs = 0.0f;
                     result.outputs[std::string(TestCaseLoader::kExpectedTypesMarker)] =
-                        TypeCheckerStep::Dump(typed, &dumpMs);
+                        TypeCheckerStep::Dump(ast, &dumpMs);
                     result.timings.push_back({ "Dump", dumpMs });
                 }
 
@@ -218,7 +217,7 @@ PipelineResult Pipeline::Run(const TestCase& tc, bool collectAllOutputs, Watchdo
             case Stage::CodeGen:
             {
                 if (watchdog) watchdog->SetStage("CodeGen");
-                auto res = m_CompileStep.Run(typed);
+                auto res = m_CompileStep.Run(ast);
                 result.timings.push_back({ "CodeGen", res.timeMs });
                 if (res.hasErrors)
                 {

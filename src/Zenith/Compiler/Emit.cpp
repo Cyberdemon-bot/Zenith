@@ -1,5 +1,6 @@
 #include "Zenith/Compiler/CTType.h"
 #include "Zenith/Compiler/CodeGen.h"
+#include "Zenith/Compiler/Lowerer.h"
 #include "Zenith/Compiler/Node.h"
 #include "Zenith/Compiler/SignatureTable.h"
 #include "Zenith/Compiler/TypeTable.h"
@@ -169,7 +170,7 @@ namespace Zenith {
                 uint16_t offset = 0;
                 for (uint32_t i = 0; i < count; ++i)
                 {
-                    CTType elem_type = m_Typed.types->GetTuple(type)[i];
+                    CTType elem_type = m_Ast.types->GetTuple(type)[i];
                     BindPattern(ListItem(pattern_node, i), static_cast<uint8_t>(base_reg + offset), elem_type);
                     offset += SlotCount(elem_type);
                 }
@@ -244,6 +245,7 @@ namespace Zenith {
                 ZN_CORE_ASSERT(var != nullptr, "Undefined local variable");
                 if (as.is_compound)
                 {
+                    ZN_CORE_ASSERT(LoweringOf(node) == LoweringKind::Intrinsic, "Unexpected lowering for compound assign");
                     TempGuard guard(m_Context.reg_top);
                     uint8_t rhs = CompileOperand(as.value);
                     if (m_Func.failed) return;
@@ -509,6 +511,7 @@ namespace Zenith {
 
     void CodeGen::CompileCast(uint32_t node, uint8_t dst)
     {
+        ZN_CORE_ASSERT(LoweringOf(node) == LoweringKind::Intrinsic, "Unexpected lowering for cast");
         const auto& cast = GetNode(node).data.cast;
         CTType src_ct = TypeOf(cast.expr);
         CTType dst_ct = TypeOf(node);
@@ -535,7 +538,7 @@ namespace Zenith {
     {
         const auto& call = GetNode(node).data.call;
         std::string_view callee_name = GetName(call.callee);
-        auto callee = m_Typed.signatures->Find(callee_name);
+        auto callee = m_Ast.signatures->Find(callee_name);
         ZN_CORE_ASSERT(callee.has_value(), "Unknown function");
 
         const uint32_t arg_count = ListCount(call.args);
@@ -575,6 +578,7 @@ namespace Zenith {
 
     void CodeGen::CompileUnary(uint32_t node, uint8_t dst)
     {
+        ZN_CORE_ASSERT(LoweringOf(node) == LoweringKind::Intrinsic, "Unexpected lowering for unary");
         const auto& un = GetNode(node).data.unary;
         if (un.op == Operator::Neg)
         {
@@ -652,7 +656,7 @@ namespace Zenith {
             EmitTruncIfNeeded(dst, op_ct);
     }
 
-    void CodeGen::EmitTupleEq(CTType type, uint8_t dst, uint8_t lhs, uint8_t rhs, bool is_ne, uint32_t node)
+    void CodeGen::EmitStructuralEq(CTType type, uint8_t dst, uint8_t lhs, uint8_t rhs, bool is_ne, uint32_t node)
     {
         std::vector<std::pair<CTType, uint16_t>> leaves;
         uint16_t cur_offset = 0;
@@ -662,7 +666,7 @@ namespace Zenith {
             if (ty == CTType::Unit()) return;
             if (ty.IsTuple())
             {
-                for (CTType elem : m_Typed.types->GetTuple(ty))
+                for (CTType elem : m_Ast.types->GetTuple(ty))
                     self(self, elem);
                 return;
             }
@@ -709,37 +713,46 @@ namespace Zenith {
     {
         const auto& bin = GetNode(node).data.binary;
 
-        // short-circuit
-        if (bin.op == Operator::And || bin.op == Operator::Or)
+        switch (LoweringOf(node))
         {
-            CompileExpr(bin.lhs, dst);
-            if (m_Func.failed) return;
+            case LoweringKind::ShortCircuit:
+            {
+                CompileExpr(bin.lhs, dst);
+                if (m_Func.failed) return;
 
-            Opcode jmp_op = (bin.op == Operator::And) ? Opcode::Jz : Opcode::Jnz;
-            uint32_t skip_pc = EmitJump(jmp_op, dst);
+                Opcode jmp_op = (bin.op == Operator::And) ? Opcode::Jz : Opcode::Jnz;
+                uint32_t skip_pc = EmitJump(jmp_op, dst);
 
-            CompileExpr(bin.rhs, dst);
-            if (m_Func.failed) return;
+                CompileExpr(bin.rhs, dst);
+                if (m_Func.failed) return;
 
-            PatchJump(skip_pc, m_Builder.GetCodeSize(), node);
-            return;
+                PatchJump(skip_pc, m_Builder.GetCodeSize(), node);
+                return;
+            }
+            case LoweringKind::StructuralEq:
+            {
+                TempGuard guard(m_Context.reg_top);
+                uint8_t lhs = CompileOperand(bin.lhs);
+                uint8_t rhs = CompileOperand(bin.rhs);
+                if (m_Func.failed) return;
+
+                EmitStructuralEq(TypeOf(bin.lhs), dst, lhs, rhs, bin.op == Operator::Ne, node);
+                return;
+            }
+            case LoweringKind::Intrinsic:
+            {
+                TempGuard guard(m_Context.reg_top);
+                uint8_t lhs = CompileOperand(bin.lhs);
+                uint8_t rhs = CompileOperand(bin.rhs);
+                if (m_Func.failed) return;
+
+                EmitBinaryOp(bin.op, TypeOf(bin.lhs), dst, lhs, rhs);
+                return;
+            }
+            default:
+                ZN_CORE_ASSERT(false, "Unlowered binary expression");
+                return;
         }
-
-        // arithmetic and comparison
-        TempGuard guard(m_Context.reg_top);
-        uint8_t lhs = CompileOperand(bin.lhs);
-        uint8_t rhs = CompileOperand(bin.rhs);
-        if (m_Func.failed) return;
-
-        CTType lhs_ct = TypeOf(bin.lhs);
-        if ((bin.op == Operator::Eq || bin.op == Operator::Ne) &&
-            (lhs_ct == CTType::Unit() || lhs_ct.IsTuple()))
-        {
-            EmitTupleEq(lhs_ct, dst, lhs, rhs, bin.op == Operator::Ne, node);
-            return;
-        }
-
-        EmitBinaryOp(bin.op, lhs_ct, dst, lhs, rhs);
     }
 
     uint8_t CodeGen::CompileOperand(uint32_t expr)

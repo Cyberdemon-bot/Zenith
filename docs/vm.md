@@ -1,6 +1,6 @@
 # Zenith Virtual Machine & Bytecode ISA Specification
 
-**Last updated:** 2026-12-08
+**Last updated:** 2026-12-09
 
 This document describes the architecture, binary instruction encoding, execution semantics, calling convention, runtime traps, and text assembly syntax of the Zenith VM.
 
@@ -186,7 +186,7 @@ When a runtime trap fires (`ZN_TRAP`), `Executor::Execute()` halts immediately, 
 
 ### Directives & Labels
 - `; ...` or `// ...` — line comments
-- `.proto` — starts a new prototype block (auto-started if omitted)
+- `.proto` — multi-prototype block separator handled by the test runner (`VmStep`); `Assembler::Assemble` assembles one `ProtoBuilder` per call
 - `.params <N>` — sets `Proto::NumParams` (defaults to `0`)
 - `.regs <N>` — sets `Proto::MaxRegs` (`0..255`; if `0`/omitted, auto-computed as `highestReg + 1`)
 - `.const <Type> <value>` — pushes a constant (`I32`, `U32`, `I64`, `U64`, `F32`, `F64`, or hex `u64`), referenced as `K0`, `K1`, ...

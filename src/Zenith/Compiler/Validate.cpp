@@ -15,7 +15,7 @@
 
 namespace Zenith {
 
-    TypedAstView TypeChecker::Validate(AstView ast)
+    AstView TypeChecker::Validate(AstView ast)
     {
         Clear();
         m_Ast = ast;
@@ -85,14 +85,11 @@ namespace Zenith {
             }
         });
 
-        return TypedAstView
-        {
-            .ast = m_Ast,
-            .node_types = m_NodeTypes,
-            .signatures = &m_Table,
-            .types = &m_Types,
-            .main_proto_id = m_MainProtoId,
-        };
+        m_Ast.node_types = m_NodeTypes;
+        m_Ast.signatures = &m_Table;
+        m_Ast.types = &m_Types;
+        m_Ast.main_proto_id = m_MainProtoId;
+        return m_Ast;
     }
 
     CTType TypeChecker::ValidateIntLiteral(uint32_t node, int64_t val, CTType expected, DiagType diag)
