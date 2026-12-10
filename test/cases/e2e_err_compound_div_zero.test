@@ -1,0 +1,9 @@
+// === INPUT: SOURCE ===
+func main() -> i64 {
+    let mut x: i64 = 10;
+    x /= 0;
+    return x;
+}
+
+// === EXPECTED VM ===
+TRAP: Division by zero at Proto#0[2]

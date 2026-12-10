@@ -1,0 +1,34 @@
+// === INPUT: SOURCE ===
+func main() -> i64 {
+    let mut s8: i8 = 120;
+    s8 += 20;
+    s8 -= 20;
+    s8 *= 2;
+    s8 /= 3;
+    s8 %= 3;
+
+    let mut s16: i16 = 32760;
+    s16 += 16;
+    s16 -= 16;
+    s16 /= 1000;
+
+    let mut u: u64 = 0;
+    u -= 1;
+    let u_gt = if u > (100 as u64) => 1 else => 0;
+    let u_div = (u / (1000000000000000000 as u64)) as i64;
+    let u_rem = (u % (100 as u64)) as i64;
+    u /= (2 as u64);
+    let u_half_ok = if u == (9223372036854775807 as u64) => 100 else => 0;
+
+    let mut f: f32 = 4.0;
+    f += 2.0;
+    f -= 1.0;
+    f *= 3.0;
+    f /= 2.0;
+    let f_res = (f * (2.0 as f32)) as i64;
+
+    return (s8 as i64) + (s16 as i64) + u_gt + u_div + u_rem + u_half_ok + f_res;
+}
+
+// === EXPECTED VM ===
+R0 = 179 (I64)

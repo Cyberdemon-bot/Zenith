@@ -1,0 +1,35 @@
+// === INPUT: SOURCE ===
+func combine(a: (i64, i64), b: (i64, i64)) -> (i64, i64) {
+    let (a0, a1) = a;
+    let (b0, b1) = b;
+    return (a0 + b0, a1 * b1);
+}
+
+func rot5(t: (i64, i64, i64, i64, i64)) -> (i64, i64, i64, i64, i64) {
+    let (a, b, c, d, e) = t;
+    return (e, a, b, c, d);
+}
+
+func main() -> i64 {
+    let (c0, c1) = combine((2, 3), (4, 5));
+    let (r0, r1, r2, r3, r4) = rot5((1, 2, 3, 4, 5));
+    let rot_val = r0 * 10000 + r1 * 1000 + r2 * 100 + r3 * 10 + r4;
+
+    let mut idx: i64 = 0;
+    let (lx, ly) = 'lp: for {
+        idx += 1;
+        if idx == 4 {
+            break 'lp (idx * 2, idx * 3);
+        }
+    };
+
+    let ((na, nb), nc) = if idx == 4 => ((7, 8), 9) else => ((0, 0), 0);
+
+    let nw = (a + b where [b = a * 2]) where [a = 3];
+    let cond_w = if (p + q == 10 where [p = 4, q = 6]) => 100 else => 0;
+
+    return (c0 + c1) + rot_val + (lx + ly) + (na + nb + nc) + nw + cond_w;
+}
+
+// === EXPECTED VM ===
+R0 = 51408 (I64)

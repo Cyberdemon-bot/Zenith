@@ -133,7 +133,7 @@ TestResult Tester::RunCase(const TestCase& tc, const Options& opt, size_t nameWi
 
     {
         ZN_PROFILE_SCOPE(&caseTimeMs);
-        if (watchdog) watchdog->Begin(tc.name.c_str(), "Init");
+        Watchdog::Scope watchdogGuard(watchdog, tc.name, "Init");
         try
         {
             res = pipeline.Run(tc, opt.update || opt.dump, watchdog);
@@ -142,7 +142,6 @@ TestResult Tester::RunCase(const TestCase& tc, const Options& opt, size_t nameWi
         {
             res.fatalError = "Exception in test pipeline: " + std::string(e.what());
         }
-        if (watchdog) watchdog->End();
     }
 
     if (opt.dump)

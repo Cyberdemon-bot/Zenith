@@ -1,0 +1,56 @@
+// === INPUT: SOURCE ===
+func mat_mul(
+    a: ((i64, i64), (i64, i64)),
+    b: ((i64, i64), (i64, i64)),
+    m: i64
+) -> ((i64, i64), (i64, i64)) {
+    let ((a00, a01), (a10, a11)) = a;
+    let ((b00, b01), (b10, b11)) = b;
+    let c00 = ((a00 * b00) % m + (a01 * b10) % m) % m;
+    let c01 = ((a00 * b01) % m + (a01 * b11) % m) % m;
+    let c10 = ((a10 * b00) % m + (a11 * b10) % m) % m;
+    let c11 = ((a10 * b01) % m + (a11 * b11) % m) % m;
+    return ((c00, c01), (c10, c11));
+}
+
+func mat_pow(
+    base_in: ((i64, i64), (i64, i64)),
+    exp_in: i64,
+    m: i64
+) -> ((i64, i64), (i64, i64)) {
+    let mut res = ((1, 0), (0, 1));
+    let mut base = base_in;
+    let mut exp = exp_in;
+    for exp > 0 {
+        if exp % 2 == 1 {
+            res = mat_mul(res, base, m);
+        }
+        base = mat_mul(base, base, m);
+        exp /= 2;
+    }
+    return res;
+}
+
+func fib_mod(n: i64, m: i64) -> i64 {
+    if n == 0 {
+        return 0;
+    }
+    let ((_, f_n), (_, _)) = mat_pow(((1, 1), (1, 0)), n, m);
+    return f_n;
+}
+
+func main() -> i64 {
+    let m: i64 = 1000000007;
+    let q = ((1, 1), (1, 0));
+
+    let id_ok = mat_pow(q, 0, m) == ((1, 0), (0, 1));
+    let mul_ok = mat_mul(mat_pow(q, 17, m), mat_pow(q, 23, m), m) == mat_pow(q, 40, m);
+
+    let f20 = fib_mod(20, m);
+    let f50_tail = fib_mod(50, m) % 100000;
+
+    return f50_tail + f20 + (if id_ok and mul_ok => 100000 else => 0);
+}
+
+// === EXPECTED VM ===
+R0 = 175706 (I64)

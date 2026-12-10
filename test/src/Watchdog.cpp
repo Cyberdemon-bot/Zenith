@@ -1,13 +1,14 @@
 #include "Watchdog.h"
 #include "Diff.h"
 
-#include <chrono>
+#include <algorithm>
 #include <cstdlib>
 #include <iostream>
 
 Watchdog::Watchdog(uint32_t timeoutMs)
     : m_TimeoutMs(timeoutMs),
-      m_TimeoutNs(static_cast<uint64_t>(timeoutMs) * 1'000'000ULL)
+      m_Timeout(timeoutMs),
+      m_PollInterval(std::min<uint32_t>(50, std::max<uint32_t>(1, timeoutMs / 4)))
 {
     if (m_TimeoutMs > 0)
         m_Thread = std::thread(&Watchdog::Loop, this);
@@ -18,25 +19,29 @@ Watchdog::~Watchdog()
     Stop();
 }
 
-void Watchdog::Begin(const char* caseName, const char* stageName)
+void Watchdog::Begin(std::string_view caseName, std::string_view stageName)
 {
-    if (m_TimeoutNs == 0) return;
-    m_CaseName.store(caseName, std::memory_order_relaxed);
-    m_StageName.store(stageName, std::memory_order_relaxed);
-    m_DeadlineNs.store(NowNs() + m_TimeoutNs, std::memory_order_release);
+    if (m_TimeoutMs == 0) return;
+    std::lock_guard<std::mutex> lock(m_Mutex);
+    m_CaseName.assign(caseName);
+    m_StageName.assign(stageName);
+    m_Deadline = std::chrono::steady_clock::now() + m_Timeout;
+    m_Active = true;
 }
 
-void Watchdog::SetStage(const char* stageName)
+void Watchdog::SetStage(std::string_view stageName)
 {
-    if (m_TimeoutNs == 0) return;
-    m_StageName.store(stageName, std::memory_order_relaxed);
-    m_DeadlineNs.store(NowNs() + m_TimeoutNs, std::memory_order_release);
+    if (m_TimeoutMs == 0) return;
+    std::lock_guard<std::mutex> lock(m_Mutex);
+    m_StageName.assign(stageName);
+    m_Deadline = std::chrono::steady_clock::now() + m_Timeout;
 }
 
 void Watchdog::End()
 {
-    if (m_TimeoutNs == 0) return;
-    m_DeadlineNs.store(0, std::memory_order_release);
+    if (m_TimeoutMs == 0) return;
+    std::lock_guard<std::mutex> lock(m_Mutex);
+    m_Active = false;
 }
 
 void Watchdog::Stop()
@@ -50,33 +55,23 @@ void Watchdog::Stop()
     m_Thread.join();
 }
 
-uint64_t Watchdog::NowNs()
-{
-    auto now = std::chrono::steady_clock::now().time_since_epoch();
-    return static_cast<uint64_t>(
-        std::chrono::duration_cast<std::chrono::nanoseconds>(now).count());
-}
-
 void Watchdog::Loop()
 {
     std::unique_lock<std::mutex> lock(m_Mutex);
     while (!m_Stop)
     {
-        if (m_Cv.wait_for(lock, std::chrono::milliseconds(50), [this] { return m_Stop; }))
+        if (m_Cv.wait_for(lock, m_PollInterval, [this] { return m_Stop; }))
             return;
 
-        uint64_t deadline = m_DeadlineNs.load(std::memory_order_acquire);
-        if (deadline != 0 && NowNs() >= deadline)
+        if (m_Active && std::chrono::steady_clock::now() >= m_Deadline)
         {
-            const char* caseName = m_CaseName.load(std::memory_order_relaxed);
-            const char* stageName = m_StageName.load(std::memory_order_relaxed);
-            std::cout << Diff::Paint("31", "[TIMEOUT]") << "  "
-                      << (caseName ? caseName : "<unknown>")
-                      << "  (exceeded " << m_TimeoutMs
-                      << "ms in stage: " << (stageName ? stageName : "<unknown>") << ")\n";
             std::cout.flush();
+            std::cerr << Diff::Paint("31", "[TIMEOUT]") << "  "
+                      << (m_CaseName.empty() ? "<unknown>" : m_CaseName)
+                      << "  (exceeded " << m_TimeoutMs
+                      << "ms in stage: " << (m_StageName.empty() ? "<unknown>" : m_StageName) << ")\n";
             std::cerr.flush();
-            std::_Exit(1);
+            std::_Exit(124);
         }
     }
 }

@@ -1,0 +1,45 @@
+// === INPUT: SOURCE ===
+func ext_gcd(a: i64, b: i64) -> (i64, i64, i64) {
+    if b == 0 {
+        return (a, 1, 0);
+    }
+    let (g, x1, y1) = ext_gcd(b, a % b);
+    return (g, y1, x1 - (a / b) * y1);
+}
+
+func mod_inv(a: i64, m: i64) -> i64 {
+    let (g, x, _) = ext_gcd(a, m);
+    if g != 1 {
+        return -1;
+    }
+    return (x % m + m) % m;
+}
+
+func crt(r1: i64, m1: i64, r2: i64, m2: i64) -> (i64, i64) {
+    let inv = mod_inv(m1, m2);
+    let diff = ((r2 - r1) % m2 + m2) % m2;
+    let k = (diff * inv) % m2;
+    return (r1 + m1 * k, m1 * m2);
+}
+
+func main() -> i64 {
+    let (g, x, y) = ext_gcd(240, 46);
+    let bezout_ok = (g == 2) and (240 * x + 46 * y == g);
+
+    let inv1 = mod_inv(3, 11);
+    let inv2 = mod_inv(17, 1000000007);
+    let inv_none = mod_inv(6, 9);
+    let inv_ok = (inv1 == 4)
+             and ((17 * inv2) % 1000000007 == 1)
+             and (inv_none == -1);
+
+    let (x12, m12) = crt(2, 3, 3, 5);
+    let (x123, m123) = crt(x12, m12, 2, 7);
+    let crt_ok = (x123, m123) == (23, 105);
+
+    return x123 * 1000 + m123 + inv1
+         + (if bezout_ok and inv_ok and crt_ok => 100000 else => 0);
+}
+
+// === EXPECTED VM ===
+R0 = 123109 (I64)

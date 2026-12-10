@@ -2,7 +2,7 @@
 #include "Diff.h"
 
 #include "Zenith/Core/ProfileTimer.h"
-#include "Zenith/VM/Assembler.h"
+#include "Zenith/Tools/Assembler.h"
 #include "Zenith/VM/Executor.h"
 
 #include <charconv>

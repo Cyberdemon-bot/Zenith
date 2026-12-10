@@ -1,0 +1,66 @@
+// === INPUT: ASM ===
+.proto
+.params 0
+.regs 26
+.const I32 32768
+.const I64 4294967295
+.const U32 250
+.const U64 512
+.const F32 -7.75
+.const F32 19.5
+.const F64 42.75
+.const F64 -123.5
+.const F64 1.5
+
+LoadConst R0, K0
+Cast      R1, R0, TruncI16
+LoadImm   R2, -1
+Cast      R3, R2, TruncU16
+LoadConst R4, K1
+Cast      R5, R4, I64ToI32
+LoadImm   R6, -12
+Cast      R7, R6, I32ToF32
+LoadConst R8, K2
+Cast      R9, R8, U32ToF32
+Cast      R10, R8, U32ToF64
+LoadImm   R11, -42
+Cast      R12, R11, I64ToF32
+LoadImm   R13, -1000
+Cast      R14, R13, I64ToF64
+LoadConst R15, K3
+Cast      R16, R15, U64ToF32
+Cast      R17, R15, U64ToF64
+LoadConst R18, K4
+Cast      R19, R18, F32ToI32
+Cast      R20, R18, F32ToI64
+LoadConst R21, K5
+Cast      R22, R21, F32ToU32
+Cast      R23, R21, F32ToU64
+LoadConst R24, K6
+Cast      R0, R24, F64ToU32
+Cast      R2, R24, F64ToU64
+LoadConst R25, K7
+Cast      R4, R25, F64ToI64
+LoadConst R6, K8
+Cast      R8, R6, F64ToF32
+Halt
+
+// === EXPECTED VM ===
+R1 = -32768 (I32)
+R3 = 65535 (U32)
+R5 = -1 (I32)
+R7 = -12 (F32)
+R9 = 250 (F32)
+R10 = 250 (F64)
+R12 = -42 (F32)
+R14 = -1000 (F64)
+R16 = 512 (F32)
+R17 = 512 (F64)
+R19 = -7 (I32)
+R20 = -7 (I64)
+R22 = 19 (U32)
+R23 = 19 (U64)
+R0 = 42 (U32)
+R2 = 42 (U64)
+R4 = -123 (I64)
+R8 = 1.5 (F32)

@@ -2,7 +2,7 @@
 #include "Diff.h"
 #include "StepUtils.h"
 
-#include "Zenith/Compiler/Dumper.h"
+#include "Zenith/Tools/Dumper.h"
 #include "Zenith/Core/ProfileTimer.h"
 
 TypeCheckerStep::Result TypeCheckerStep::Run(Zenith::AstView ast)

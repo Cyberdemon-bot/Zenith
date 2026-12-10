@@ -1,4 +1,4 @@
-#include "Zenith/VM/Disassembler.h"
+#include "Zenith/Tools/Disassembler.h"
 
 #include "Zenith/VM/Instruction.h"
 #include "Zenith/VM/Opcode.h"

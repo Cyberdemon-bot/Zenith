@@ -10,7 +10,6 @@ CompileStep::Result CompileStep::Run(Zenith::AstView ast)
     bool ok = false;
     {
         ZN_PROFILE_SCOPE(&res.timeMs);
-        ast = m_Lowerer.Lower(ast);
         ok = m_CodeGen.Generate(ast, *mod);
     }
     res.hasErrors = !ok || m_CodeGen.HasErrors();

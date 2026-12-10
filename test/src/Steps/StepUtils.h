@@ -5,7 +5,7 @@
 
 #include "Zenith/Compiler/Ast.h"
 #include "Zenith/Compiler/Diagnostic.h"
-#include "Zenith/VM/Disassembler.h"
+#include "Zenith/Tools/Disassembler.h"
 #include "Zenith/VM/Proto.h"
 
 #include <span>

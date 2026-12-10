@@ -15,25 +15,27 @@ namespace {
         Stage stage;
     };
 
-    constexpr std::array<StepEdge, 5> kPipelineEdges = {{
-        { Artifact::Source,   Artifact::Ast,      Stage::Parse     },
-        { Artifact::Ast,      Artifact::TypedAst, Stage::TypeCheck },
-        { Artifact::TypedAst, Artifact::Module,   Stage::CodeGen   },
-        { Artifact::Asm,      Artifact::Module,   Stage::Assemble  },
-        { Artifact::Module,   Artifact::VmResult, Stage::Execute   },
+    constexpr std::array<StepEdge, 6> kPipelineEdges = {{
+        { Artifact::Source,     Artifact::Ast,        Stage::Parse     },
+        { Artifact::Ast,        Artifact::TypedAst,   Stage::TypeCheck },
+        { Artifact::TypedAst,   Artifact::LoweredAst, Stage::Lower     },
+        { Artifact::LoweredAst, Artifact::Module,     Stage::CodeGen   },
+        { Artifact::Asm,        Artifact::Module,     Stage::Assemble  },
+        { Artifact::Module,     Artifact::VmResult,   Stage::Execute   },
     }};
 
     std::string_view ArtifactName(Artifact a)
     {
         switch (a)
         {
-            case Artifact::Source:   return "SOURCE";
-            case Artifact::Asm:      return "ASM";
-            case Artifact::Ast:      return "AST";
-            case Artifact::TypedAst: return "TYPES";
-            case Artifact::Module:   return "MODULE";
-            case Artifact::VmResult: return "VM";
-            default:                 return "UNKNOWN";
+            case Artifact::Source:     return "SOURCE";
+            case Artifact::Asm:        return "ASM";
+            case Artifact::Ast:        return "AST";
+            case Artifact::TypedAst:   return "TYPES";
+            case Artifact::LoweredAst: return "LOWERED";
+            case Artifact::Module:     return "MODULE";
+            case Artifact::VmResult:   return "VM";
+            default:                   return "UNKNOWN";
         }
     }
 
@@ -211,6 +213,15 @@ PipelineResult Pipeline::Run(const TestCase& tc, bool collectAllOutputs, Watchdo
                     result.errors = std::move(res.errors);
                     return result;
                 }
+                break;
+            }
+
+            case Stage::Lower:
+            {
+                if (watchdog) watchdog->SetStage("Lower");
+                auto res = m_LowerStep.Run(ast);
+                result.timings.push_back({ "Lower", res.timeMs });
+                ast = res.ast;
                 break;
             }
 

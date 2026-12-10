@@ -3,6 +3,7 @@
 #include "TestCase.h"
 #include "Steps/AstStep.h"
 #include "Steps/CompileStep.h"
+#include "Steps/LowerStep.h"
 #include "Steps/TypeCheckerStep.h"
 #include "Steps/VmStep.h"
 
@@ -19,6 +20,7 @@ enum class Artifact
     Asm,
     Ast,
     TypedAst,
+    LoweredAst,
     Module,
     VmResult,
     Unknown
@@ -28,6 +30,7 @@ enum class Stage
 {
     Parse,
     TypeCheck,
+    Lower,
     CodeGen,
     Assemble,
     Execute
@@ -61,6 +64,7 @@ public:
 private:
     AstStep m_AstStep;
     TypeCheckerStep m_TypeCheckerStep;
+    LowerStep m_LowerStep;
     CompileStep m_CompileStep;
     VmStep m_VmStep;
 };

@@ -1,0 +1,59 @@
+// === INPUT: SOURCE ===
+func classify(n: i64) -> i64 {
+    if n < 0 {
+        return 1;
+    } else if n == 0 {
+        return 2;
+    } else if n < 10 {
+        return 3;
+    } else {
+        return 4;
+    }
+}
+
+func main() -> i64 {
+    let mut outer_hits: i64 = 0;
+    let mut inner_sum: i64 = 0;
+    let mut i: i64 = 0;
+    'outer: for i < 4 {
+        i += 1;
+        outer_hits += 1;
+        let mut j: i64 = 0;
+        for j < 4 {
+            j += 1;
+            if j == 2 {
+                continue 'outer;
+            }
+            inner_sum += i * 10 + j;
+        }
+    }
+
+    let mut k: i64 = 1;
+    let found = 'find: for {
+        if k * k > 50 {
+            break 'find k;
+        }
+        k += 1;
+    };
+
+    let cls = classify(-5)
+            + classify(0) * 10
+            + classify(7) * 100
+            + classify(99) * 1000;
+
+    let (ta, tb) = if found == 8 => (10, 20) else => (1, 2);
+    let (tc, td) = if found == 9 => (1, 2) else => (30, 40);
+
+    let mut trace: i64 = 0;
+    let b1 = true and ('s1: { trace = trace * 10 + 1; break 's1 true; });
+    let b2 = false and ('s2: { trace = trace * 10 + 2; break 's2 true; });
+    let b3 = false or ('s3: { trace = trace * 10 + 3; break 's3 true; });
+    let b4 = true or ('s4: { trace = trace * 10 + 4; break 's4 false; });
+    let b5 = (b1 and !b2) or ('s5: { trace = trace * 10 + 5; break 's5 false; });
+    let sc_ok = if b1 and !b2 and b3 and b4 and b5 => 10000 else => 0;
+
+    return outer_hits + inner_sum + found + cls + (ta + tb + tc + td) + trace + sc_ok;
+}
+
+// === EXPECTED VM ===
+R0 = 14550 (I64)

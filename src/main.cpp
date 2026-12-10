@@ -6,7 +6,7 @@
 #include <string_view>
 
 #include "Zenith/Compiler/CodeGen.h"
-#include "Zenith/Compiler/Dumper.h"
+#include "Zenith/Tools/Dumper.h"
 #include "Zenith/Compiler/Lowerer.h"
 #include "Zenith/Compiler/Parser.h"
 #include "Zenith/Compiler/SignatureTable.h"

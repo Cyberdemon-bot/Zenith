@@ -1,4 +1,4 @@
-#include "Zenith/Compiler/Dumper.h"
+#include "Zenith/Tools/Dumper.h"
 #include "Zenith/Compiler/Diagnostic.h"
 #include "Zenith/Compiler/Utils.h"
 
