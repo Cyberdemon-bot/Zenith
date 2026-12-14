@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-import difflib
 import subprocess
 import threading
 import time
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any, Callable
 
 from rich.syntax import Syntax
 from rich.text import Text
@@ -19,7 +19,7 @@ from textual.widgets import Footer, Header, Input, Static, TabbedContent, TabPan
 from textual.widgets.tree import TreeNode
 
 from test.runner.planner import TestRunResult, run_test_case
-from test.runner.reporter import TIME_UNITS, format_duration, format_wall_ms
+from test.runner.reporter import TIME_UNITS, append_diff_rich, format_duration, format_wall_ms
 from test.runner.testcase import (
     EXPECTED_AST_MARKER,
     EXPECTED_DISASM_MARKER,
@@ -28,6 +28,7 @@ from test.runner.testcase import (
     TestCase,
     discover_test_cases,
     load_test_case,
+    render_errors,
 )
 from test.runner.worker import WorkerClient, _find_xmake, resolve_worker_binary
 
@@ -58,6 +59,36 @@ def _group_name(test_name: str) -> str:
     return "other"
 
 
+def _append_bar(out: Text, value: int, max_val: int, width: int, style: str) -> None:
+    if value <= 0 or max_val <= 0:
+        out.append("▏", style=f"dim {style}")
+        out.append(" " * max(0, width - 1))
+        return
+    eighths = max(1, int(round((value / max_val) * width * 8)))
+    full = eighths // 8
+    rem = eighths % 8
+    bar = "█" * full + (_FRAC_BLOCKS[rem] if rem else "")
+    out.append(bar, style=style)
+    if len(bar) < width:
+        out.append(" " * (width - len(bar)))
+
+
+def _has_all_executed_artifacts(res: TestRunResult) -> bool:
+    if not res.outputs:
+        return False
+    executed_stages = {stage for stage, _ in res.timings_us}
+    if "Parse" in executed_stages and EXPECTED_AST_MARKER not in res.outputs:
+        return False
+    if "Check" in executed_stages and EXPECTED_TYPES_MARKER not in res.outputs:
+        return False
+    if ("CodeGen" in executed_stages or "Asm" in executed_stages) and not res.errors:
+        if EXPECTED_DISASM_MARKER not in res.outputs:
+            return False
+    if "Exec" in executed_stages and EXPECTED_VM_MARKER not in res.outputs:
+        return False
+    return True
+
+
 def _timing_bars(timings_us: list[tuple[str, int]], unit: str, width: int = 24) -> Text:
     out = Text()
     if not timings_us:
@@ -67,18 +98,7 @@ def _timing_bars(timings_us: list[tuple[str, int]], unit: str, width: int = 24) 
     max_us = max((us for _, us in timings_us), default=0)
     for name, us in timings_us:
         out.append(f"  {name:<8} ", style="bold")
-        if us <= 0:
-            out.append("▏", style="dim cyan")
-            out.append(" " * (width - 1))
-        else:
-            ratio = (us / max_us) if max_us > 0 else 1.0
-            eighths = max(1, int(round(ratio * width * 8)))
-            full = eighths // 8
-            rem = eighths % 8
-            bar = "█" * full + (_FRAC_BLOCKS[rem] if rem else "")
-            out.append(bar, style="cyan")
-            if len(bar) < width:
-                out.append(" " * (width - len(bar)))
+        _append_bar(out, us, max_us, width, "cyan")
         out.append(f" {format_duration(us, unit)}\n", style="dim")
     return out
 
@@ -118,26 +138,12 @@ def _render_status_detail(tc: TestCase, res: TestRunResult, unit: str) -> Text:
     if res.mismatches:
         for m in res.mismatches:
             out.append(f"{m.section} mismatch:\n", style="bold red")
-            exp_lines = m.expected.splitlines() if m.expected else []
-            act_lines = m.actual.splitlines() if m.actual else []
-            for dl in difflib.unified_diff(
-                exp_lines,
-                act_lines,
-                fromfile=f"expected ({m.section})",
-                tofile=f"actual ({m.section})",
-                lineterm="",
-                n=3,
-            ):
-                if dl.startswith("+") and not dl.startswith("+++"):
-                    out.append("  " + dl + "\n", style="green")
-                elif dl.startswith("-") and not dl.startswith("---"):
-                    out.append("  " + dl + "\n", style="red")
-                elif dl.startswith("@@"):
-                    out.append("  " + dl + "\n", style="cyan")
-                else:
-                    out.append("  " + dl + "\n", style="dim")
+            append_diff_rich(out, m.expected, m.actual, m.section, context=3)
             out.append("\n")
-    elif res.outputs:
+    else:
+        if res.errors:
+            out.append("EXPECTED ERRORS\n", style="bold cyan")
+            out.append(render_errors(res.errors) + "\n\n", style="white")
         for marker, body in res.outputs.items():
             label = marker.replace("// === ", "").replace(" ===", "")
             out.append(f"{label}\n", style="bold cyan")
@@ -271,17 +277,7 @@ def _render_summary(
             pct = (us / sum_stage_us) * 100.0
             avg_stage_us = int(round(us / cnt)) if cnt else 0
             out.append(f"  {stage:<8} ", style="bold")
-            if us <= 0:
-                out.append("▏", style="dim cyan")
-                out.append(" " * (bar_w - 1))
-            else:
-                eighths = max(1, int(round((us / max_stage_us) * bar_w * 8)))
-                full = eighths // 8
-                rem = eighths % 8
-                bar = "█" * full + (_FRAC_BLOCKS[rem] if rem else "")
-                out.append(bar, style="cyan")
-                if len(bar) < bar_w:
-                    out.append(" " * (bar_w - len(bar)))
+            _append_bar(out, us, max_stage_us, bar_w, "cyan")
             out.append(
                 f" {format_duration(us, unit):>7}  {pct:4.1f}%  avg {format_duration(avg_stage_us, unit)} ({cnt}x)",
                 style="dim",
@@ -298,15 +294,8 @@ def _render_summary(
         top10 = sorted(results, key=lambda r: r.total_cpp_us, reverse=True)[:10]
         max_us = top10[0].total_cpp_us or 1
         for r in top10:
-            ratio = r.total_cpp_us / max_us
-            eighths = max(1, int(round(ratio * 20 * 8))) if r.total_cpp_us > 0 else 1
-            full = eighths // 8
-            rem = eighths % 8
-            bar = "█" * full + (_FRAC_BLOCKS[rem] if rem else "")
             out.append(f"  {r.name:<34} ", style="white")
-            out.append(bar, style="magenta")
-            if len(bar) < 20:
-                out.append(" " * (20 - len(bar)))
+            _append_bar(out, r.total_cpp_us, max_us, 20, "magenta")
             out.append(f" {format_duration(r.total_cpp_us, unit)}\n", style="dim")
 
     return out
@@ -421,11 +410,13 @@ class ZenithTestExplorer(App[int]):
         worker_bin: Path,
         timeout_ms: int = 2000,
         unit: str = "auto",
+        explicit_worker: str | None = None,
     ) -> None:
         super().__init__()
         self.cases_dir = cases_dir
         self.project_root = project_root
         self.worker_bin = worker_bin
+        self._explicit_worker = explicit_worker
         self.timeout_ms = timeout_ms
         self.unit = unit
 
@@ -482,10 +473,36 @@ class ZenithTestExplorer(App[int]):
         tree = self.query_one("#test-tree", Tree)
         tree.show_root = False
         tree.focus()
-        self.run_all_tests()
+        self._start_run_all(rebuild=False)
 
     def on_unmount(self) -> None:
-        self.worker.close()
+        self.workers.cancel_all()
+        with self._worker_lock:
+            self.worker.close()
+
+    def _call_ui(self, fn: Callable[..., Any], *args: Any) -> None:
+        try:
+            self.call_from_thread(fn, *args)
+        except RuntimeError:
+            pass
+
+    def _finish_busy(self) -> None:
+        self._busy = False
+
+    def _start_run_all(self, rebuild: bool = False) -> None:
+        if self._busy:
+            return
+        self._busy = True
+        self.run_all_tests(rebuild=rebuild)
+
+    def _start_run_single(self, name: str, update: bool = False) -> None:
+        if self._busy:
+            return
+        tc_old = self.case_map.get(name)
+        if tc_old is None:
+            return
+        self._busy = True
+        self._run_single(name, tc_old.path, update=update)
 
     def set_split_pct(self, pct: int) -> None:
         clamped = max(18, min(72, pct))
@@ -494,30 +511,35 @@ class ZenithTestExplorer(App[int]):
         self.left_pct = clamped
         self.query_one("#left-pane", Vertical).styles.width = f"{clamped}%"
 
-    @work(thread=True, exclusive=True)
+    @work(thread=True, exclusive=True, group="runner")
     def run_all_tests(self, rebuild: bool = False) -> None:
-        self._busy = True
+        new_bin: Path | None = None
         try:
             if rebuild:
-                self.call_from_thread(self._set_subtitle, "Building TestWorker...")
-                xmake = _find_xmake()
-                proc = subprocess.run(
-                    [xmake, "build", "TestWorker"],
-                    cwd=str(self.project_root),
-                    capture_output=True,
-                    text=True,
-                )
-                if proc.returncode != 0:
-                    err_text = (proc.stderr or proc.stdout).strip()
-                    self.call_from_thread(self._show_build_error, err_text)
+                self._call_ui(self._set_subtitle, "Building TestWorker...")
+                try:
+                    xmake = _find_xmake()
+                    proc = subprocess.run(
+                        [xmake, "build", "TestWorker"],
+                        cwd=str(self.project_root),
+                        capture_output=True,
+                        text=True,
+                    )
+                    if proc.returncode != 0:
+                        err_text = (proc.stderr or proc.stdout).strip()
+                        self._call_ui(self._show_build_error, err_text)
+                        return
+                    new_bin = resolve_worker_binary(
+                        explicit_path=self._explicit_worker,
+                        project_root=self.project_root,
+                    )
+                except Exception as exc:
+                    self._call_ui(self._show_build_error, str(exc))
                     return
-                self.worker_bin = resolve_worker_binary(
-                    explicit_path=str(self.worker_bin),
-                    project_root=self.project_root,
-                )
-                self.worker.restart()
+                with self._worker_lock:
+                    self.worker.restart(binary_path=new_bin)
 
-            self.call_from_thread(self._set_subtitle, "Running tests...")
+            self._call_ui(self._set_subtitle, "Running tests...")
             cases = discover_test_cases(self.cases_dir)
             new_results: dict[str, TestRunResult] = {}
             t0 = time.perf_counter()
@@ -527,9 +549,9 @@ class ZenithTestExplorer(App[int]):
                         self.worker, tc, timeout_ms=self.timeout_ms
                     )
             wall_ms = (time.perf_counter() - t0) * 1000.0
-            self.call_from_thread(self._apply_all_results, cases, new_results, wall_ms)
+            self._call_ui(self._apply_all_results, cases, new_results, wall_ms, new_bin)
         finally:
-            self._busy = False
+            self._call_ui(self._finish_busy)
 
     def _set_subtitle(self, text: str) -> None:
         self.sub_title = text
@@ -586,7 +608,11 @@ class ZenithTestExplorer(App[int]):
         cases: list[TestCase],
         new_results: dict[str, TestRunResult],
         wall_ms: float,
+        new_bin: Path | None = None,
     ) -> None:
+        self._busy = False
+        if new_bin is not None:
+            self.worker_bin = new_bin
         if self.results:
             prev_list = [self.results[tc.name] for tc in self.cases if tc.name in self.results]
             self._prev_snapshot = _make_snapshot(prev_list, self.wall_ms)
@@ -727,7 +753,13 @@ class ZenithTestExplorer(App[int]):
             if cached is not None:
                 self._apply_artifacts(name, cached)
                 return
-            self._load_artifacts_for(name)
+            if _has_all_executed_artifacts(res):
+                outputs = dict(res.outputs)
+                self._artifact_cache[name] = outputs
+                self._apply_artifacts(name, outputs)
+                return
+            self._set_artifacts_loading(name)
+            self._load_artifacts_for(name, tc)
 
     def _show_test(self, name: str) -> None:
         tc = self.case_map.get(name)
@@ -766,55 +798,47 @@ class ZenithTestExplorer(App[int]):
         self._rendered_artifacts_for = name
 
     @work(thread=True, exclusive=True, group="artifacts")
-    def _load_artifacts_for(self, name: str) -> None:
-        if self.selected_name != name:
+    def _load_artifacts_for(self, name: str, tc: TestCase) -> None:
+        if self.selected_name != name or self._busy:
             return
-        tc = self.case_map.get(name)
-        if tc is None or self._busy:
-            return
-        self.call_from_thread(self._set_artifacts_loading, name)
         with self._worker_lock:
             if self.selected_name != name or self._busy:
                 return
-            cached = self._artifact_cache.get(name)
-            if cached is not None:
-                self.call_from_thread(self._apply_artifacts, name, cached)
-                return
             res = run_test_case(self.worker, tc, timeout_ms=self.timeout_ms, dump=True)
         outputs = dict(res.outputs)
-        if res.status not in ("ERROR", "CRASH", "TIMEOUT"):
-            self._artifact_cache[name] = outputs
-        self.call_from_thread(self._apply_artifacts, name, outputs)
+        cacheable = res.status not in ("ERROR", "CRASH", "TIMEOUT")
+        self._call_ui(self._finish_artifacts, name, outputs, cacheable)
 
-    @work(thread=True, exclusive=True)
-    def _run_single(self, name: str, update: bool = False) -> None:
-        if self._busy:
-            return
-        self._busy = True
+    def _finish_artifacts(self, name: str, outputs: dict[str, str], cacheable: bool) -> None:
+        if cacheable:
+            self._artifact_cache[name] = outputs
+        self._apply_artifacts(name, outputs)
+
+    @work(thread=True, exclusive=True, group="runner")
+    def _run_single(self, name: str, path: Path, update: bool = False) -> None:
         try:
-            tc_old = self.case_map.get(name)
-            if tc_old is None:
-                return
-            tc = load_test_case(tc_old.path, self.cases_dir)
-            self.case_map[name] = tc
-            self.cases = [tc if c.name == name else c for c in self.cases]
+            tc = load_test_case(path, self.cases_dir)
             with self._worker_lock:
                 res = run_test_case(self.worker, tc, timeout_ms=self.timeout_ms, update=update)
-            self.results[name] = res
-            self._source_cache.pop(name, None)
-            self._artifact_cache.pop(name, None)
-            for u in TIME_UNITS:
-                self._status_cache.pop((name, u), None)
-            self.call_from_thread(self._after_single_run, name)
+            self._call_ui(self._after_single_run, name, tc, res)
         finally:
-            self._busy = False
+            self._call_ui(self._finish_busy)
 
-    def _after_single_run(self, name: str) -> None:
+    def _after_single_run(self, name: str, tc: TestCase, res: TestRunResult) -> None:
+        self._busy = False
+        self.case_map[name] = tc
+        self.cases = [tc if c.name == name else c for c in self.cases]
+        self.results[name] = res
+        self._source_cache.pop(name, None)
+        self._artifact_cache.pop(name, None)
+        for u in TIME_UNITS:
+            self._status_cache.pop((name, u), None)
+
         self._rendered_source_for = None
         self._rendered_artifacts_for = None
         self._update_header_subtitle()
         leaf = self._leaf_nodes.get(name)
-        if leaf is not None:
+        if not self.failures_only and leaf is not None:
             leaf.set_label(self._make_leaf_label(name))
             grp = _group_name(name)
             grp_node = self._group_nodes.get(grp)
@@ -890,20 +914,18 @@ class ZenithTestExplorer(App[int]):
         self.set_split_pct(self.left_pct + 4)
 
     def action_rerun_selected(self) -> None:
-        if self.selected_name and not self._busy:
-            self._run_single(self.selected_name, update=False)
+        if self.selected_name:
+            self._start_run_single(self.selected_name, update=False)
 
     def action_update_selected(self) -> None:
-        if self.selected_name and not self._busy:
-            self._run_single(self.selected_name, update=True)
+        if self.selected_name:
+            self._start_run_single(self.selected_name, update=True)
 
     def action_rerun_all(self) -> None:
-        if not self._busy:
-            self.run_all_tests(rebuild=False)
+        self._start_run_all(rebuild=False)
 
     def action_rebuild_and_run(self) -> None:
-        if not self._busy:
-            self.run_all_tests(rebuild=True)
+        self._start_run_all(rebuild=True)
 
     def action_toggle_failures_only(self) -> None:
         self.failures_only = not self.failures_only
@@ -929,6 +951,7 @@ def run_tui(
     worker_bin: Path,
     timeout_ms: int = 2000,
     unit: str = "auto",
+    explicit_worker: str | None = None,
 ) -> int:
     app = ZenithTestExplorer(
         cases_dir=cases_dir,
@@ -936,6 +959,7 @@ def run_tui(
         worker_bin=worker_bin,
         timeout_ms=timeout_ms,
         unit=unit,
+        explicit_worker=explicit_worker,
     )
     app.run()
     has_failures = any(r.status not in ("PASS", "UPDATED") for r in app.results.values())

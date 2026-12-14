@@ -12,6 +12,7 @@ from .testcase import (
     TestCase,
     build_updated_content,
     format_vm_result,
+    normalize_newlines,
     render_errors,
     render_expected_errors,
 )
@@ -50,6 +51,7 @@ class TestRunResult:
     status: str  # "PASS", "FAIL", "UPDATED", "TIMEOUT", "CRASH", "ERROR"
     timings_us: list[tuple[str, int]] = field(default_factory=list)
     outputs: dict[str, str] = field(default_factory=dict)
+    errors: list[ErrorInfo] = field(default_factory=list)
     mismatches: list[Mismatch] = field(default_factory=list)
     fatal_error: str = ""
     last_cmd: str = ""
@@ -134,6 +136,19 @@ def run_test_case(
         res.fatal_error = tc.load_error
         return res
 
+    if not tc.input_source.strip():
+        res.status = "ERROR"
+        res.fatal_error = "No input source before expected markers"
+        return res
+
+    has_any_expectation = (
+        tc.has_ast or tc.has_types or tc.has_errors or tc.has_vm or tc.has_disasm
+    )
+    if not has_any_expectation and not update:
+        res.status = "ERROR"
+        res.fatal_error = "No expectations found; add expected section or run with --update"
+        return res
+
     stages, plan_err = plan_stages(tc)
     if plan_err:
         res.status = "ERROR"
@@ -141,13 +156,17 @@ def run_test_case(
         return res
 
     actual_errors: list[ErrorInfo] = []
+    update_markers: set[str] = set()
 
     def send_cmd(cmd: str, payload: bytes = b"") -> dict:
         res.last_cmd = cmd
         return worker.send(cmd, payload=payload, timeout_ms=timeout_ms)
 
+    worker.drain_stderr()
+
     try:
-        reply = send_cmd("BEGIN")
+        res.last_cmd = "BEGIN"
+        reply = worker.ensure_session(timeout_ms=timeout_ms)
         if not reply.get("ok"):
             res.status = "ERROR"
             res.fatal_error = reply.get("fatal", "BEGIN failed")
@@ -173,10 +192,10 @@ def run_test_case(
                 for e in reply.get("errors", [])
             ]
 
-            want_ast = tc.has_ast or dump or (
+            want_ast_update = tc.has_ast or (
                 update and not tc.has_types and not tc.has_disasm and not tc.has_vm
             )
-            if stage == "Parse" and want_ast:
+            if stage == "Parse" and (want_ast_update or dump):
                 insp = send_cmd("INSPECT ast")
                 if not insp.get("ok"):
                     res.status = "ERROR"
@@ -184,11 +203,13 @@ def run_test_case(
                     break
                 res.outputs[EXPECTED_AST_MARKER] = str(insp.get("data", ""))
                 res.timings_us.append(("Dump", int(insp.get("us", 0))))
+                if want_ast_update:
+                    update_markers.add(EXPECTED_AST_MARKER)
 
-            want_types = tc.has_types or dump or (
+            want_types_update = tc.has_types or (
                 update and not tc.has_disasm and not tc.has_vm
             )
-            if stage == "TypeCheck" and want_types:
+            if stage == "TypeCheck" and (want_types_update or dump):
                 insp = send_cmd("INSPECT types")
                 if not insp.get("ok"):
                     res.status = "ERROR"
@@ -196,13 +217,15 @@ def run_test_case(
                     break
                 res.outputs[EXPECTED_TYPES_MARKER] = str(insp.get("data", ""))
                 res.timings_us.append(("Dump", int(insp.get("us", 0))))
+                if want_types_update:
+                    update_markers.add(EXPECTED_TYPES_MARKER)
 
             if stage_errors:
                 actual_errors = stage_errors
                 break
 
-            want_disasm = tc.has_disasm or dump or (update and not tc.has_vm)
-            if stage in ("CodeGen", "Assemble") and want_disasm:
+            want_disasm_update = tc.has_disasm or (update and not tc.has_vm)
+            if stage in ("CodeGen", "Assemble") and (want_disasm_update or dump):
                 insp = send_cmd("INSPECT disasm")
                 if not insp.get("ok"):
                     res.status = "ERROR"
@@ -210,6 +233,8 @@ def run_test_case(
                     break
                 res.outputs[EXPECTED_DISASM_MARKER] = str(insp.get("data", ""))
                 res.timings_us.append(("Disasm", int(insp.get("us", 0))))
+                if want_disasm_update:
+                    update_markers.add(EXPECTED_DISASM_MARKER)
 
             if stage == "Execute":
                 insp = send_cmd("INSPECT vm")
@@ -223,8 +248,7 @@ def run_test_case(
                     [int(x) for x in insp.get("regs", [])],
                     tc.expected_vm,
                 )
-
-        send_cmd("END")
+                update_markers.add(EXPECTED_VM_MARKER)
 
     except WorkerTimeoutError as exc:
         res.status = "TIMEOUT"
@@ -238,12 +262,15 @@ def run_test_case(
         res.stderr = exc.stderr
         return res
 
+    res.errors = actual_errors
+
     if res.status == "ERROR":
         return res
 
     if update:
-        new_content = build_updated_content(tc, res.outputs, actual_errors)
-        old_content = tc.path.read_text(encoding="utf-8")
+        outputs_to_write = {k: v for k, v in res.outputs.items() if k in update_markers}
+        new_content = build_updated_content(tc, outputs_to_write, actual_errors)
+        old_content = normalize_newlines(tc.path.read_text(encoding="utf-8"))
         if new_content != old_content:
             tc.path.write_text(new_content, encoding="utf-8", newline="\n")
             res.status = "UPDATED"

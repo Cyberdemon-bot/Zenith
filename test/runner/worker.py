@@ -144,14 +144,25 @@ class WorkerClient:
         self.cwd = cwd
         self._proc: subprocess.Popen[bytes] | None = None
         self._stdout_q: queue.Queue[bytes | None] = queue.Queue()
+        self._stdout_thread: threading.Thread | None = None
+        self._stderr_thread: threading.Thread | None = None
         self._stderr_lock = threading.Lock()
         self._stderr_chunks: list[bytes] = []
+        self._session_open: bool = False
         self._start()
+
+    def __enter__(self) -> WorkerClient:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
 
     def _start(self) -> None:
         self._stdout_q = queue.Queue()
+        self._session_open = False
+        stderr_chunks: list[bytes] = []
         with self._stderr_lock:
-            self._stderr_chunks.clear()
+            self._stderr_chunks = stderr_chunks
 
         self._proc = subprocess.Popen(
             [str(self.binary_path)],
@@ -159,7 +170,6 @@ class WorkerClient:
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             cwd=str(self.cwd) if self.cwd else None,
-            bufsize=0,
         )
 
         stdout_pipe = self._proc.stdout
@@ -174,20 +184,27 @@ class WorkerClient:
                     if not line:
                         break
                     out_q.put(line)
+            except (OSError, ValueError):
+                pass
             finally:
                 out_q.put(None)
 
         def _read_stderr() -> None:
             assert stderr_pipe is not None
-            while True:
-                chunk = stderr_pipe.read(4096)
-                if not chunk:
-                    break
-                with self._stderr_lock:
-                    self._stderr_chunks.append(chunk)
+            try:
+                while True:
+                    chunk = stderr_pipe.read(4096)
+                    if not chunk:
+                        break
+                    with self._stderr_lock:
+                        stderr_chunks.append(chunk)
+            except (OSError, ValueError):
+                pass
 
-        threading.Thread(target=_read_stdout, daemon=True).start()
-        threading.Thread(target=_read_stderr, daemon=True).start()
+        self._stdout_thread = threading.Thread(target=_read_stdout, daemon=True)
+        self._stderr_thread = threading.Thread(target=_read_stderr, daemon=True)
+        self._stdout_thread.start()
+        self._stderr_thread.start()
 
     def drain_stderr(self) -> str:
         with self._stderr_lock:
@@ -205,27 +222,62 @@ class WorkerClient:
                 except Exception:
                     pass
 
-    def _kill_process(self) -> int | None:
+    def _kill_process(self) -> tuple[int | None, str]:
         proc = self._proc
+        stdout_t = self._stdout_thread
+        stderr_t = self._stderr_thread
+        with self._stderr_lock:
+            stderr_chunks = self._stderr_chunks
+            self._stderr_chunks = []
+
         self._proc = None
+        self._stdout_thread = None
+        self._stderr_thread = None
+        self._session_open = False
+
         if proc is None:
-            return None
+            return None, ""
+
+        rc: int | None = None
         try:
+            if proc.stdin is not None:
+                try:
+                    proc.stdin.close()
+                except Exception:
+                    pass
             if proc.poll() is None:
                 proc.kill()
-            return proc.wait(timeout=2.0)
+            rc = proc.wait(timeout=2.0)
         except Exception:
-            return proc.poll()
+            rc = proc.poll()
         finally:
+            if stderr_t is not None:
+                stderr_t.join(timeout=0.5)
+            if stdout_t is not None:
+                stdout_t.join(timeout=0.5)
             self._close_pipes(proc)
 
-    def restart(self) -> None:
+        with self._stderr_lock:
+            stderr_text = b"".join(stderr_chunks).decode("utf-8", errors="replace").strip()
+        return rc, stderr_text
+
+    def restart(self, binary_path: Path | None = None) -> None:
+        if binary_path is not None:
+            self.binary_path = binary_path
         self._kill_process()
         self._start()
 
+    def ensure_session(self, timeout_ms: int = 2000) -> dict[str, Any]:
+        if self._proc is not None and self._session_open:
+            return {"ok": True}
+        reply = self.send("BEGIN", timeout_ms=timeout_ms)
+        if reply.get("ok"):
+            self._session_open = True
+        return reply
+
     def send(self, command_line: str, payload: bytes = b"", timeout_ms: int = 2000) -> dict[str, Any]:
         if self._proc is None:
-            self.restart()
+            self._start()
 
         assert self._proc is not None and self._proc.stdin is not None
         wire = (command_line + "\n").encode("utf-8") + payload
@@ -233,33 +285,25 @@ class WorkerClient:
             self._proc.stdin.write(wire)
             self._proc.stdin.flush()
         except (BrokenPipeError, OSError):
-            rc = self._kill_process()
-            stderr_text = self.drain_stderr()
-            self._start()
+            rc, stderr_text = self._kill_process()
             raise WorkerCrashError(command_line, rc, _describe_returncode(rc), stderr_text)
 
-        timeout_s = max(timeout_ms, 1) / 1000.0
+        timeout_s: float | None = None if timeout_ms <= 0 else timeout_ms / 1000.0
         try:
             raw_line = self._stdout_q.get(timeout=timeout_s)
         except queue.Empty:
-            self._kill_process()
-            stderr_text = self.drain_stderr()
-            self._start()
+            _, stderr_text = self._kill_process()
             raise WorkerTimeoutError(command_line, timeout_ms, stderr_text)
 
         if raw_line is None:
-            rc = self._kill_process()
-            stderr_text = self.drain_stderr()
-            self._start()
+            rc, stderr_text = self._kill_process()
             raise WorkerCrashError(command_line, rc, _describe_returncode(rc), stderr_text)
 
         text = raw_line.decode("utf-8", errors="replace").strip()
         try:
             return json.loads(text)
         except json.JSONDecodeError as exc:
-            rc = self._kill_process()
-            stderr_text = self.drain_stderr()
-            self._start()
+            rc, stderr_text = self._kill_process()
             detail = f"Malformed JSON from worker: {text!r} ({exc})"
             if stderr_text:
                 detail = f"{detail}\n{stderr_text}"
@@ -267,9 +311,14 @@ class WorkerClient:
 
     def close(self) -> None:
         proc = self._proc
+        stdout_t = self._stdout_thread
+        stderr_t = self._stderr_thread
+        self._proc = None
+        self._stdout_thread = None
+        self._stderr_thread = None
+        self._session_open = False
         if proc is None:
             return
-        self._proc = None
         try:
             if proc.poll() is None and proc.stdin is not None:
                 proc.stdin.write(b"QUIT\n")
@@ -281,4 +330,8 @@ class WorkerClient:
                 proc.kill()
                 proc.wait(timeout=1.0)
         finally:
+            if stderr_t is not None:
+                stderr_t.join(timeout=0.5)
+            if stdout_t is not None:
+                stdout_t.join(timeout=0.5)
             self._close_pipes(proc)

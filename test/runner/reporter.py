@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 
 from .planner import Mismatch, TestRunResult
+from .testcase import EXPECTED_ERRORS_MARKER, render_errors
 
 try:
     from rich.console import Console
@@ -51,19 +52,37 @@ def _fmt_pipeline(timings_us: list[tuple[str, int]], unit: str) -> str:
     return "[" + ", ".join(f"{name}: {format_duration(us, unit)}" for name, us in timings_us) + "]"
 
 
-def _format_diff_lines(m: Mismatch) -> list[str]:
-    exp_lines = m.expected.splitlines() if m.expected else []
-    act_lines = m.actual.splitlines() if m.actual else []
+def format_diff_lines(expected: str, actual: str, section: str, context: int = 2) -> list[str]:
+    exp_lines = expected.splitlines() if expected else []
+    act_lines = actual.splitlines() if actual else []
     return list(
         difflib.unified_diff(
             exp_lines,
             act_lines,
-            fromfile=f"expected ({m.section})",
-            tofile=f"actual ({m.section})",
+            fromfile=f"expected ({section})",
+            tofile=f"actual ({section})",
             lineterm="",
-            n=2,
+            n=context,
         )
     )
+
+
+def append_diff_rich(
+    out: Text,
+    expected: str,
+    actual: str,
+    section: str,
+    context: int = 2,
+) -> None:
+    for dl in format_diff_lines(expected, actual, section, context=context):
+        if dl.startswith("+") and not dl.startswith("+++"):
+            out.append("  " + dl + "\n", style="green")
+        elif dl.startswith("-") and not dl.startswith("---"):
+            out.append("  " + dl + "\n", style="red")
+        elif dl.startswith("@@"):
+            out.append("  " + dl + "\n", style="cyan")
+        else:
+            out.append("  " + dl + "\n", style="dim")
 
 
 class Reporter:
@@ -74,7 +93,7 @@ class Reporter:
         dump: bool = False,
         unit: str = "auto",
     ) -> None:
-        if os.environ.get("NO_COLOR") is not None:
+        if os.environ.get("NO_COLOR"):
             use_color = False
         self.use_color = use_color
         self.verbose = verbose
@@ -127,8 +146,9 @@ class Reporter:
             self._console.print(table)
             return
 
-        print(f"{'STATUS':<10} {'TEST CASE':<40} {'TIME':>8}  PIPELINE")
-        print("-" * 80)
+        name_w = max(10, *(len(r.name) for r in results)) if results else 40
+        print(f"{'STATUS':<10} {'TEST CASE':<{name_w}} {'TIME':>8}  PIPELINE")
+        print("-" * (name_w + 32))
         color_map = {
             "PASS": "32",
             "UPDATED": "36",
@@ -141,15 +161,23 @@ class Reporter:
             tag = self._c(color_map.get(r.status, "0"), f"[{r.status}]")
             pad = " " * max(0, 10 - len(r.status) - 2)
             dur = format_duration(r.total_cpp_us, self.unit)
-            print(f"{tag}{pad} {r.name:<40} {dur:>8}  {_fmt_pipeline(r.timings_us, self.unit)}")
+            print(f"{tag}{pad} {r.name:<{name_w}} {dur:>8}  {_fmt_pipeline(r.timings_us, self.unit)}")
 
     def _print_dump(self, r: TestRunResult) -> None:
-        if not r.outputs:
+        if not r.outputs and not r.errors:
             return
-        print(f"\n=== DUMP: {r.name} ===")
+        lines: list[str] = [f"\n=== DUMP: {r.name} ==="]
+        if r.errors:
+            lines.append(EXPECTED_ERRORS_MARKER)
+            lines.append(render_errors(r.errors))
         for marker, body in r.outputs.items():
-            print(marker)
-            print(body)
+            lines.append(marker)
+            lines.append(body)
+        text = "\n".join(lines)
+        if self._console is not None:
+            self._console.print(text, markup=False, highlight=False)
+        else:
+            print(text)
 
     def _print_problem(self, r: TestRunResult) -> None:
         dur = format_duration(r.total_cpp_us, self.unit)
@@ -177,15 +205,10 @@ class Reporter:
                     lines.append(Text(f"Pipeline: {pipe_str}", style="dim"))
                 for m in r.mismatches:
                     lines.append(Text(f"{m.section} mismatch:", style="bold"))
-                    for dl in _format_diff_lines(m):
-                        if dl.startswith("+") and not dl.startswith("+++"):
-                            lines.append(Text("  " + dl, style="green"))
-                        elif dl.startswith("-") and not dl.startswith("---"):
-                            lines.append(Text("  " + dl, style="red"))
-                        elif dl.startswith("@@"):
-                            lines.append(Text("  " + dl, style="cyan"))
-                        else:
-                            lines.append(Text("  " + dl, style="dim"))
+                    diff_text = Text()
+                    append_diff_rich(diff_text, m.expected, m.actual, m.section, context=2)
+                    if diff_text.plain:
+                        lines.append(diff_text.rstrip())
 
             body = Text("\n").join(lines)
             border = "yellow" if r.status == "TIMEOUT" else "red"
@@ -211,7 +234,7 @@ class Reporter:
         else:
             for m in r.mismatches:
                 print(f"  {m.section} mismatch:")
-                for dl in _format_diff_lines(m):
+                for dl in format_diff_lines(m.expected, m.actual, m.section, context=2):
                     if dl.startswith("+") and not dl.startswith("+++"):
                         print("    " + self._c("32", dl))
                     elif dl.startswith("-") and not dl.startswith("---"):

@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import argparse
 import sys
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 # Support running directly via `python3 test/runner` as well as `python3 -m test.runner`
@@ -34,7 +36,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         "-t", "--timeout",
         type=int,
         default=2000,
-        help="Per-command timeout in ms (default: 2000)",
+        help="Per-command timeout in ms, 0 to disable (default: 2000)",
     )
     parser.add_argument(
         "--unit",
@@ -68,9 +70,13 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     cli_group.add_argument("-d", "--dump", action="store_true", help="Dump all intermediate artifacts")
     cli_group.add_argument("--fail-fast", action="store_true", help="Stop on first failing/crashed/timed-out test")
     cli_group.add_argument("--no-color", action="store_true", help="Disable ANSI color output")
+    cli_group.add_argument("-j", "--jobs", type=int, default=None, help="Number of parallel TestWorker processes")
     cli_group.add_argument("--save", default=None, help="Save structured JSON timing/status report to file")
 
     args = parser.parse_args(argv)
+
+    if args.timeout < 0:
+        parser.error("--timeout must be >= 0.")
 
     if not args.no_ui:
         cli_only_used: list[str] = []
@@ -86,10 +92,15 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
             cli_only_used.append("--fail-fast")
         if args.no_color:
             cli_only_used.append("--no-color")
+        if args.jobs is not None:
+            cli_only_used.append("--jobs")
         if args.save is not None:
             cli_only_used.append("--save")
         if cli_only_used:
             parser.error(f"Option(s) {', '.join(cli_only_used)} require --no-ui.")
+
+    if args.jobs is not None and args.jobs < 1:
+        parser.error("--jobs must be >= 1.")
 
     return args
 
@@ -121,8 +132,10 @@ def main(argv: list[str] | None = None) -> int:
     if not args.no_ui and sys.stdin.isatty() and sys.stdout.isatty():
         try:
             from test.runner.tui import run_tui
-        except ImportError:
-            pass
+        except ModuleNotFoundError as exc:
+            if exc.name not in ("textual", "rich"):
+                raise
+            print(f"TUI unavailable ({exc}); falling back to CLI mode.", file=sys.stderr)
         else:
             return run_tui(
                 cases_dir=cases_dir,
@@ -130,6 +143,7 @@ def main(argv: list[str] | None = None) -> int:
                 worker_bin=worker_bin,
                 timeout_ms=args.timeout,
                 unit=args.unit,
+                explicit_worker=args.worker,
             )
 
     cases = discover_test_cases(cases_dir, filter_pattern=args.filter)
@@ -144,23 +158,59 @@ def main(argv: list[str] | None = None) -> int:
         unit=args.unit,
     )
     results: list[TestRunResult] = []
+    jobs = min(args.jobs or 1, len(cases))
 
     t0 = time.perf_counter()
-    worker = WorkerClient(worker_bin, cwd=project_root)
-    try:
-        for tc in cases:
+    if jobs == 1:
+        with WorkerClient(worker_bin, cwd=project_root) as worker:
+            for tc in cases:
+                res = run_test_case(
+                    worker,
+                    tc,
+                    timeout_ms=args.timeout,
+                    update=args.update,
+                    dump=args.dump,
+                )
+                results.append(res)
+                if args.fail_fast and res.status not in ("PASS", "UPDATED"):
+                    break
+    else:
+        thread_local = threading.local()
+        workers: list[WorkerClient] = []
+        workers_lock = threading.Lock()
+        stop_event = threading.Event()
+
+        def _get_worker() -> WorkerClient:
+            w: WorkerClient | None = getattr(thread_local, "worker", None)
+            if w is None:
+                w = WorkerClient(worker_bin, cwd=project_root)
+                thread_local.worker = w
+                with workers_lock:
+                    workers.append(w)
+            return w
+
+        def _run_one(tc):
+            if args.fail_fast and stop_event.is_set():
+                return None
             res = run_test_case(
-                worker,
+                _get_worker(),
                 tc,
                 timeout_ms=args.timeout,
                 update=args.update,
                 dump=args.dump,
             )
-            results.append(res)
             if args.fail_fast and res.status not in ("PASS", "UPDATED"):
-                break
-    finally:
-        worker.close()
+                stop_event.set()
+            return res
+
+        try:
+            with ThreadPoolExecutor(max_workers=jobs) as pool:
+                for res in pool.map(_run_one, cases):
+                    if res is not None:
+                        results.append(res)
+        finally:
+            for w in workers:
+                w.close()
 
     wall_ms = (time.perf_counter() - t0) * 1000.0
     reporter.report_all(results, wall_ms)

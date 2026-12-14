@@ -96,42 +96,53 @@ def parse_error_line(line: str) -> ErrorInfo | None:
     return ErrorInfo(int(m.group(1)), int(m.group(2)), (m.group(3) or "").strip())
 
 
+_INPUT_HEADER_RE = re.compile(
+    r"^(?:[ \t]*\n)*(// === INPUT: (?:SOURCE|ASM|BYTECODE) ===)[ \t]*\n?",
+)
+_EXPECTED_MARKER_RE = re.compile(
+    r"^(" + "|".join(re.escape(m) for m in _ALL_EXPECTED_MARKERS) + r")[ \t]*$",
+    re.MULTILINE,
+)
+
+
 def load_test_case(path: Path, root: Path) -> TestCase:
     rel = path.relative_to(root).with_suffix("")
     tc = TestCase(name=rel.as_posix(), path=path)
 
-    content = normalize_newlines(path.read_text(encoding="utf-8"))
-    trimmed = content.strip()
+    try:
+        content = normalize_newlines(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError) as exc:
+        tc.load_error = f"Failed to read {path}: {exc}"
+        return tc
 
-    if trimmed.startswith(INPUT_SOURCE_MARKER):
-        tc.kind = "source"
-        source_offset = content.find(INPUT_SOURCE_MARKER) + len(INPUT_SOURCE_MARKER)
-    elif trimmed.startswith(INPUT_ASM_MARKER):
-        tc.kind = "asm"
-        source_offset = content.find(INPUT_ASM_MARKER) + len(INPUT_ASM_MARKER)
-    elif trimmed.startswith(INPUT_BYTECODE_MARKER):
-        tc.kind = "asm"
-        source_offset = content.find(INPUT_BYTECODE_MARKER) + len(INPUT_BYTECODE_MARKER)
+    header_match = _INPUT_HEADER_RE.match(content)
+    if header_match:
+        header_tag = header_match.group(1)
+        tc.kind = "asm" if header_tag in (INPUT_ASM_MARKER, INPUT_BYTECODE_MARKER) else "source"
+        source_offset = header_match.end()
     else:
         tc.kind = "source"
         source_offset = 0
 
-    markers: list[tuple[int, str]] = []
-    for tag in _ALL_EXPECTED_MARKERS:
-        pos = content.find(tag, source_offset)
-        if pos != -1:
-            markers.append((pos, tag))
-    markers.sort(key=lambda item: item[0])
+    matches = list(_EXPECTED_MARKER_RE.finditer(content, source_offset))
+    seen_tags: set[str] = set()
+    for m in matches:
+        tag = m.group(1)
+        if tag in seen_tags:
+            tc.load_error = f"Duplicate section marker: {tag}"
+            return tc
+        seen_tags.add(tag)
 
-    input_end = markers[0][0] if markers else len(content)
+    input_end = matches[0].start() if matches else len(content)
     raw_input = content[source_offset:input_end]
-    if raw_input.startswith("\n"):
+    if not header_match and raw_input.startswith("\n"):
         raw_input = raw_input[1:]
     tc.input_source = raw_input
 
-    for idx, (pos, tag) in enumerate(markers):
-        begin = pos + len(tag)
-        end = markers[idx + 1][0] if idx + 1 < len(markers) else len(content)
+    for idx, m in enumerate(matches):
+        tag = m.group(1)
+        begin = m.end()
+        end = matches[idx + 1].start() if idx + 1 < len(matches) else len(content)
         body = content[begin:end]
 
         if tag == EXPECTED_AST_MARKER:
@@ -174,14 +185,14 @@ def discover_test_cases(root_dir: Path, filter_pattern: str | None = None) -> li
             regex = None
 
     for path in paths:
-        tc = load_test_case(path, root_dir)
         if filter_pattern:
+            name = path.relative_to(root_dir).with_suffix("").as_posix()
             if regex is not None:
-                if not regex.search(tc.name):
+                if not regex.search(name):
                     continue
-            elif filter_pattern not in tc.name:
+            elif filter_pattern not in name:
                 continue
-        cases.append(tc)
+        cases.append(load_test_case(path, root_dir))
     return cases
 
 
@@ -206,8 +217,8 @@ def parse_vm_expectations(expected_block: str) -> list[RegisterExpectation]:
         right = line[eq_pos + 1 :].strip()
         reg_type = ""
         open_p = right.find("(")
-        close_p = right.rfind(")")
-        if open_p != -1 and close_p != -1 and close_p > open_p:
+        close_p = right.find(")", open_p) if open_p != -1 else -1
+        if open_p != -1 and close_p != -1:
             reg_type = right[open_p + 1 : close_p].strip()
             right = right[:open_p].strip()
 
@@ -260,13 +271,16 @@ def format_vm_result(trapped: bool, trap_msg: str, regs: list[int], expected_vm:
     lines: list[str] = []
     if expects:
         for exp in expects:
-            val = regs[exp.reg_index] if exp.reg_index < len(regs) else 0
-            lines.append(f"R{exp.reg_index} = {_decode_u64(val, exp.reg_type, exp.expected_str)}")
+            if exp.reg_index >= len(regs):
+                lines.append(f"R{exp.reg_index} = <out of bounds (max regs: {len(regs)})>")
+            else:
+                lines.append(
+                    f"R{exp.reg_index} = {_decode_u64(regs[exp.reg_index], exp.reg_type, exp.expected_str)}"
+                )
     else:
         for idx, val in enumerate(regs):
             if val != 0 or idx == 0:
-                i32_val = _I32.unpack(_U64.pack(val & 0xFFFFFFFFFFFFFFFF)[:4])[0]
-                lines.append(f"R{idx} = {i32_val} (I32)")
+                lines.append(f"R{idx} = {_decode_u64(val, 'I32', '')}")
 
     return "\n".join(lines).strip()
 
