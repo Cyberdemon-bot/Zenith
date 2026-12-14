@@ -14,54 +14,188 @@
 #define ZN_NARGS_IMPL(_1, _2, _3, _4, N, ...) N
 #define ZN_NARGS(...) ZN_NARGS_IMPL(__VA_ARGS__, 4, 3, 2, 1)
 
-#define ZN_EXTRACT(fmt, ...)                                            \
-    static_assert(fm == Format::fmt,                                    \
-                  "opcode format mismatch: " #fmt " expected");         \
+#define ZN_EXTRACT(fmt, ...)                                                                                 \
+    static_assert(fm == Format::fmt, "opcode format mismatch: " #fmt " expected");                           \
     auto [__VA_ARGS__] = inst.Extract<Format::fmt, ZN_NARGS(__VA_ARGS__)>();
 
-#define ZN_TRAP(err_code)                                               \
-    do { state->Trap(err_code, ip - 1); ZN_HALT(); } while (0)
+#if ZN_HAS_MUSTTAIL
+#define ZN_NEXT() ZN_MUSTTAIL return STEP_TABLE[ip->Slot()](state, ip, regs, consts)
+#define ZN_HALT() return
+#else
+#define ZN_NEXT() return ip
+#define ZN_HALT() return nullptr
+#endif
 
-namespace Zenith {
+#define ZN_TRAP(err_code)                                                                                    \
+    do                                                                                                       \
+    {                                                                                                        \
+        state->Trap(err_code, ip - 1);                                                                       \
+        ZN_HALT();                                                                                           \
+    } while (0)
 
-    namespace {
+namespace Zenith
+{
+
+    namespace
+    {
 
         inline void ApplyCast(Value& dst, const Value& src, CastKind kind) noexcept
         {
             switch (kind)
             {
-                case CastKind::TruncI8:  dst.SetAs<Type::I32>(static_cast<int32_t>(static_cast<int8_t>(src.u64))); break;
-                case CastKind::TruncI16: dst.SetAs<Type::I32>(static_cast<int32_t>(static_cast<int16_t>(src.u64))); break;
-                case CastKind::TruncU8:  dst.SetAs<Type::U32>(static_cast<uint32_t>(static_cast<uint8_t>(src.u64))); break;
-                case CastKind::TruncU16: dst.SetAs<Type::U32>(static_cast<uint32_t>(static_cast<uint16_t>(src.u64))); break;
-                case CastKind::I32ToI64: dst.SetAs<Type::I64>(static_cast<int64_t>(src.GetAs<Type::I32>())); break;
-                case CastKind::I64ToI32: dst.SetAs<Type::I32>(static_cast<int32_t>(src.GetAs<Type::I64>())); break;
-                case CastKind::I32ToF32: dst.SetAs<Type::F32>(static_cast<float>(src.GetAs<Type::I32>())); break;
-                case CastKind::I32ToF64: dst.SetAs<Type::F64>(static_cast<double>(src.GetAs<Type::I32>())); break;
-                case CastKind::U32ToF32: dst.SetAs<Type::F32>(static_cast<float>(src.GetAs<Type::U32>())); break;
-                case CastKind::U32ToF64: dst.SetAs<Type::F64>(static_cast<double>(src.GetAs<Type::U32>())); break;
-                case CastKind::I64ToF32: dst.SetAs<Type::F32>(static_cast<float>(src.GetAs<Type::I64>())); break;
-                case CastKind::I64ToF64: dst.SetAs<Type::F64>(static_cast<double>(src.GetAs<Type::I64>())); break;
-                case CastKind::U64ToF32: dst.SetAs<Type::F32>(static_cast<float>(src.GetAs<Type::U64>())); break;
-                case CastKind::U64ToF64: dst.SetAs<Type::F64>(static_cast<double>(src.GetAs<Type::U64>())); break;
-                case CastKind::F32ToI32: dst.SetAs<Type::I32>(static_cast<int32_t>(src.GetAs<Type::F32>())); break;
-                case CastKind::F32ToU32: dst.SetAs<Type::U32>(static_cast<uint32_t>(src.GetAs<Type::F32>())); break;
-                case CastKind::F32ToI64: dst.SetAs<Type::I64>(static_cast<int64_t>(src.GetAs<Type::F32>())); break;
-                case CastKind::F32ToU64: dst.SetAs<Type::U64>(static_cast<uint64_t>(src.GetAs<Type::F32>())); break;
-                case CastKind::F64ToI32: dst.SetAs<Type::I32>(static_cast<int32_t>(src.GetAs<Type::F64>())); break;
-                case CastKind::F64ToU32: dst.SetAs<Type::U32>(static_cast<uint32_t>(src.GetAs<Type::F64>())); break;
-                case CastKind::F64ToI64: dst.SetAs<Type::I64>(static_cast<int64_t>(src.GetAs<Type::F64>())); break;
-                case CastKind::F64ToU64: dst.SetAs<Type::U64>(static_cast<uint64_t>(src.GetAs<Type::F64>())); break;
-                case CastKind::F32ToF64: dst.SetAs<Type::F64>(static_cast<double>(src.GetAs<Type::F32>())); break;
-                case CastKind::F64ToF32: dst.SetAs<Type::F32>(static_cast<float>(src.GetAs<Type::F64>())); break;
-                case CastKind::ToBool:   dst.u64 = (src.u64 != 0) ? 1 : 0; break;
-                default: break;
+            case CastKind::TruncI8:
+                dst.SetAs<Type::I32>(static_cast<int32_t>(static_cast<int8_t>(src.u64)));
+                break;
+            case CastKind::TruncI16:
+                dst.SetAs<Type::I32>(static_cast<int32_t>(static_cast<int16_t>(src.u64)));
+                break;
+            case CastKind::TruncU8:
+                dst.SetAs<Type::U32>(static_cast<uint32_t>(static_cast<uint8_t>(src.u64)));
+                break;
+            case CastKind::TruncU16:
+                dst.SetAs<Type::U32>(static_cast<uint32_t>(static_cast<uint16_t>(src.u64)));
+                break;
+            case CastKind::I32ToI64:
+                dst.SetAs<Type::I64>(static_cast<int64_t>(src.GetAs<Type::I32>()));
+                break;
+            case CastKind::I64ToI32:
+                dst.SetAs<Type::I32>(static_cast<int32_t>(src.GetAs<Type::I64>()));
+                break;
+            case CastKind::I32ToF32:
+                dst.SetAs<Type::F32>(static_cast<float>(src.GetAs<Type::I32>()));
+                break;
+            case CastKind::I32ToF64:
+                dst.SetAs<Type::F64>(static_cast<double>(src.GetAs<Type::I32>()));
+                break;
+            case CastKind::U32ToF32:
+                dst.SetAs<Type::F32>(static_cast<float>(src.GetAs<Type::U32>()));
+                break;
+            case CastKind::U32ToF64:
+                dst.SetAs<Type::F64>(static_cast<double>(src.GetAs<Type::U32>()));
+                break;
+            case CastKind::I64ToF32:
+                dst.SetAs<Type::F32>(static_cast<float>(src.GetAs<Type::I64>()));
+                break;
+            case CastKind::I64ToF64:
+                dst.SetAs<Type::F64>(static_cast<double>(src.GetAs<Type::I64>()));
+                break;
+            case CastKind::U64ToF32:
+                dst.SetAs<Type::F32>(static_cast<float>(src.GetAs<Type::U64>()));
+                break;
+            case CastKind::U64ToF64:
+                dst.SetAs<Type::F64>(static_cast<double>(src.GetAs<Type::U64>()));
+                break;
+            case CastKind::F32ToI32:
+                dst.SetAs<Type::I32>(static_cast<int32_t>(src.GetAs<Type::F32>()));
+                break;
+            case CastKind::F32ToU32:
+                dst.SetAs<Type::U32>(static_cast<uint32_t>(src.GetAs<Type::F32>()));
+                break;
+            case CastKind::F32ToI64:
+                dst.SetAs<Type::I64>(static_cast<int64_t>(src.GetAs<Type::F32>()));
+                break;
+            case CastKind::F32ToU64:
+                dst.SetAs<Type::U64>(static_cast<uint64_t>(src.GetAs<Type::F32>()));
+                break;
+            case CastKind::F64ToI32:
+                dst.SetAs<Type::I32>(static_cast<int32_t>(src.GetAs<Type::F64>()));
+                break;
+            case CastKind::F64ToU32:
+                dst.SetAs<Type::U32>(static_cast<uint32_t>(src.GetAs<Type::F64>()));
+                break;
+            case CastKind::F64ToI64:
+                dst.SetAs<Type::I64>(static_cast<int64_t>(src.GetAs<Type::F64>()));
+                break;
+            case CastKind::F64ToU64:
+                dst.SetAs<Type::U64>(static_cast<uint64_t>(src.GetAs<Type::F64>()));
+                break;
+            case CastKind::F32ToF64:
+                dst.SetAs<Type::F64>(static_cast<double>(src.GetAs<Type::F32>()));
+                break;
+            case CastKind::F64ToF32:
+                dst.SetAs<Type::F32>(static_cast<float>(src.GetAs<Type::F64>()));
+                break;
+            case CastKind::ToBool:
+                dst.u64 = (src.u64 != 0) ? 1 : 0;
+                break;
+            default:
+                break;
             }
         }
 
+    } 
+
+    inline bool Executor::EnsureStack(State* state, size_t needed) noexcept
+    {
+        if (needed <= state->m_Stack.size()) [[likely]]
+            return true;
+        return state->GrowStack(needed);
     }
 
-    template<uint32_t Slot>
+    inline RuntimeErrorCode Executor::PushFrame(State* state, uint8_t reg_offset, uint16_t proto_id,
+                                                uint8_t max_regs, const Instruction* ip) noexcept
+    {
+        if (state->m_FrameCount >= MAX_CALL_FRAMES) [[unlikely]]
+            return RuntimeErrorCode::CallStackOverflow;
+
+        uint32_t new_offset = state->m_Frames[state->m_FrameCount - 1].StackOffset + reg_offset;
+        size_t needed = static_cast<size_t>(new_offset) + max_regs;
+        if (!EnsureStack(state, needed)) [[unlikely]]
+            return RuntimeErrorCode::RegisterStackOverflow;
+
+        state->m_Frames[state->m_FrameCount++] = CallFrame{
+            .IP = ip,
+            .StackOffset = new_offset,
+            .ProtoId = proto_id,
+        };
+        return RuntimeErrorCode::None;
+    }
+
+    inline bool Executor::TryPushFrame(State* state, uint8_t reg_offset,
+                                       uint16_t proto_id, uint8_t max_regs, const Instruction* ip) noexcept
+    {
+        uint32_t count = state->m_FrameCount;
+        if (count >= MAX_CALL_FRAMES) [[unlikely]]
+            return false;
+
+        uint32_t new_offset = state->m_Frames[count - 1].StackOffset + reg_offset;
+        size_t needed = static_cast<size_t>(new_offset) + max_regs;
+        if (needed > state->m_Stack.size()) [[unlikely]]
+            return false;
+
+        state->m_Frames[count] = CallFrame{
+            .IP = ip,
+            .StackOffset = new_offset,
+            .ProtoId = proto_id,
+        };
+        state->m_FrameCount = count + 1;
+        return true;
+    }
+
+    ZN_NOINLINE ZN_COLD StepRet Executor::StepCallSlow(State* state, const Instruction* ip, Value* regs,
+                                                       const Value* consts)
+    {
+        const Instruction inst = *ip++;
+        auto [a, Bx] = inst.Extract<Format::iABx, 2>();
+        state->CurrentFrame().IP = ip;
+        const Instruction* call_ip = ip - 1;
+        const Module& module = state->GetModule();
+        const Proto& proto = module.GetProto(Bx);
+        const Instruction* new_ip = module.GetCode(Bx).data();
+
+        if (auto err = PushFrame(state, a, Bx, proto.MaxRegs, new_ip); err != RuntimeErrorCode::None)
+            [[unlikely]]
+        {
+            state->Trap(err, call_ip);
+            ZN_HALT();
+        }
+        ip = new_ip;
+        regs = state->CurrentRegs();
+        consts = module.GetConsts(Bx).data();
+        ZN_NEXT();
+    }
+
+    template <uint32_t Slot>
     StepRet Executor::Step(State* state, const Instruction* ip, Value* regs, const Value* consts)
     {
         constexpr SlotInfo info = SLOT_INFO[Slot];
@@ -90,13 +224,14 @@ namespace Zenith {
         else if constexpr (op == Opcode::MovN)
         {
             ZN_EXTRACT(iABC, a, b, c);
-            ZN_CORE_ASSERT(static_cast<uint16_t>(a) + c <= 256 &&
-                           static_cast<uint16_t>(b) + c <= 256,
+            ZN_CORE_ASSERT(static_cast<uint16_t>(a) + c <= 256 && static_cast<uint16_t>(b) + c <= 256,
                            "MovN register range out of bounds");
             if (a < b)
-                for (uint8_t i = 0; i < c; ++i) regs[a + i] = regs[b + i];
+                for (uint8_t i = 0; i < c; ++i)
+                    regs[a + i] = regs[b + i];
             else if (a > b)
-                for (uint8_t i = c; i > 0; --i) regs[a + i - 1] = regs[b + i - 1];
+                for (uint8_t i = c; i > 0; --i)
+                    regs[a + i - 1] = regs[b + i - 1];
         }
         else if constexpr (op == Opcode::Add)
         {
@@ -123,7 +258,8 @@ namespace Zenith {
             ZN_EXTRACT(iABC, a, b, c);
             auto lhs = regs[b].GetAs<ty>();
             auto rhs = regs[c].GetAs<ty>();
-            if (rhs == 0) [[unlikely]] ZN_TRAP(RuntimeErrorCode::DivisionByZero);
+            if (rhs == 0) [[unlikely]]
+                ZN_TRAP(RuntimeErrorCode::DivisionByZero);
             if (lhs == std::numeric_limits<decltype(lhs)>::min() && rhs == -1) [[unlikely]]
                 ZN_TRAP(RuntimeErrorCode::IntegerOverflow);
             regs[a].SetAs<ty>(lhs / rhs);
@@ -132,7 +268,8 @@ namespace Zenith {
         {
             ZN_EXTRACT(iABC, a, b, c);
             auto rhs = regs[c].GetAs<ty>();
-            if (rhs == 0) [[unlikely]] ZN_TRAP(RuntimeErrorCode::DivisionByZero);
+            if (rhs == 0) [[unlikely]]
+                ZN_TRAP(RuntimeErrorCode::DivisionByZero);
             regs[a].SetAs<ty>(regs[b].GetAs<ty>() / rhs);
         }
         else if constexpr (op == Opcode::RemS)
@@ -140,7 +277,8 @@ namespace Zenith {
             ZN_EXTRACT(iABC, a, b, c);
             auto lhs = regs[b].GetAs<ty>();
             auto rhs = regs[c].GetAs<ty>();
-            if (rhs == 0) [[unlikely]] ZN_TRAP(RuntimeErrorCode::DivisionByZero);
+            if (rhs == 0) [[unlikely]]
+                ZN_TRAP(RuntimeErrorCode::DivisionByZero);
             if (lhs == std::numeric_limits<decltype(lhs)>::min() && rhs == -1) [[unlikely]]
                 ZN_TRAP(RuntimeErrorCode::IntegerOverflow);
             regs[a].SetAs<ty>(lhs % rhs);
@@ -149,7 +287,8 @@ namespace Zenith {
         {
             ZN_EXTRACT(iABC, a, b, c);
             auto rhs = regs[c].GetAs<ty>();
-            if (rhs == 0) [[unlikely]] ZN_TRAP(RuntimeErrorCode::DivisionByZero);
+            if (rhs == 0) [[unlikely]]
+                ZN_TRAP(RuntimeErrorCode::DivisionByZero);
             regs[a].SetAs<ty>(regs[b].GetAs<ty>() % rhs);
         }
         else if constexpr (op == Opcode::Neg)
@@ -198,8 +337,8 @@ namespace Zenith {
             ZN_EXTRACT(iAsBx, a, sbx);
             ip += sbx;
             ZN_CORE_ASSERT(ip >= state->GetModule().GetCode(state->CurrentFrame().ProtoId).data() &&
-                           ip <  state->GetModule().GetCode(state->CurrentFrame().ProtoId).data() +
-                                 state->GetModule().GetCode(state->CurrentFrame().ProtoId).size(),
+                               ip < state->GetModule().GetCode(state->CurrentFrame().ProtoId).data() +
+                                        state->GetModule().GetCode(state->CurrentFrame().ProtoId).size(),
                            "Jump target out of bounds");
         }
         else if constexpr (op == Opcode::Jz)
@@ -209,8 +348,8 @@ namespace Zenith {
             {
                 ip += sbx;
                 ZN_CORE_ASSERT(ip >= state->GetModule().GetCode(state->CurrentFrame().ProtoId).data() &&
-                               ip <  state->GetModule().GetCode(state->CurrentFrame().ProtoId).data() +
-                                     state->GetModule().GetCode(state->CurrentFrame().ProtoId).size(),
+                                   ip < state->GetModule().GetCode(state->CurrentFrame().ProtoId).data() +
+                                            state->GetModule().GetCode(state->CurrentFrame().ProtoId).size(),
                                "Jump target out of bounds");
             }
         }
@@ -221,37 +360,38 @@ namespace Zenith {
             {
                 ip += sbx;
                 ZN_CORE_ASSERT(ip >= state->GetModule().GetCode(state->CurrentFrame().ProtoId).data() &&
-                               ip <  state->GetModule().GetCode(state->CurrentFrame().ProtoId).data() +
-                                     state->GetModule().GetCode(state->CurrentFrame().ProtoId).size(),
+                                   ip < state->GetModule().GetCode(state->CurrentFrame().ProtoId).data() +
+                                            state->GetModule().GetCode(state->CurrentFrame().ProtoId).size(),
                                "Jump target out of bounds");
             }
         }
         else if constexpr (op == Opcode::Call)
         {
             ZN_EXTRACT(iABx, a, Bx);
-            const Instruction* call_ip = ip - 1;
             state->CurrentFrame().IP = ip;
+            const Instruction* call_ip = ip - 1;
+
             const Module& module = state->GetModule();
             ZN_CORE_ASSERT(Bx < module.GetNumProtos(), "Proto index out of bounds");
-            ZN_CORE_ASSERT(module.GetProto(Bx).CodeCount > 0, "Target proto has empty code");
+
+            const Proto& proto = module.GetProto(Bx);
+            ZN_CORE_ASSERT(proto.CodeCount > 0, "Target proto has empty code");
 
             // Register window overlap: callee R0 aliases caller R[a].
-            Value* new_regs = regs + a;
             const Instruction* new_ip = module.GetCode(Bx).data();
-            if (auto err = state->PushFrame(new_regs, Bx, new_ip); err != RuntimeErrorCode::None) [[unlikely]]
-            {
-                state->Trap(err, call_ip);
-                ZN_HALT();
-            }
-            regs = new_regs;
+            const Value* new_consts = module.GetConsts(Bx).data();
+            if (!TryPushFrame(state, a, Bx, proto.MaxRegs, new_ip)) [[unlikely]]
+            { ZN_MUSTTAIL return StepCallSlow(state, call_ip, regs, consts); }
             ip = new_ip;
-            consts = module.GetConsts(Bx).data();
+            regs = state->CurrentRegs();
+            consts = new_consts;
         }
         else if constexpr (op == Opcode::Return)
         {
             ZN_EXTRACT(iABC, a, b);
             ZN_CORE_ASSERT(static_cast<uint16_t>(a) + b <= 256, "Return register range out of bounds");
-            // Copy return values to callee R[0..b-1], which aliases caller R[call_a..call_a+b-1].
+            // Copy return values to callee R[0..b-1], which aliases caller
+            // R[call_a..call_a+b-1].
             if (b != 0 && a != 0)
                 for (uint8_t i = 0; i < b; ++i)
                     regs[i] = regs[a + i];
@@ -266,7 +406,7 @@ namespace Zenith {
 
             const CallFrame& caller = state->CurrentFrame();
             ip = caller.IP;
-            regs = caller.StackBase;
+            regs = state->CurrentRegs();
             consts = state->GetModule().GetConsts(caller.ProtoId).data();
         }
         else if constexpr (op == Opcode::Halt)
@@ -274,14 +414,16 @@ namespace Zenith {
             state->CurrentFrame().IP = ip;
             ZN_HALT();
         }
-        else static_assert(always_false_v<Slot>, "unhandled opcode in step");
+        else
+            static_assert(always_false_v<Slot>, "unhandled opcode in step");
         ZN_NEXT();
     }
 
     const std::array<Executor::StepFn, DISPATCH_SIZE> Executor::STEP_TABLE =
-        []<std::size_t... Is>(std::index_sequence<Is...>) {
-            return std::array<Executor::StepFn, DISPATCH_SIZE>{ &Executor::Step<Is>... };
-        }(std::make_index_sequence<DISPATCH_SIZE>{});
+        []<std::size_t... Is>(std::index_sequence<Is...>)
+    {
+        return std::array<Executor::StepFn, DISPATCH_SIZE>{&Executor::Step<Is>...};
+    }(std::make_index_sequence<DISPATCH_SIZE>{});
 
     bool Executor::Execute(State& state) noexcept
     {
@@ -292,18 +434,19 @@ namespace Zenith {
 
         const Instruction* ip = frame.IP;
         ZN_CORE_ASSERT(ip != nullptr, "Null instruction pointer");
-        Value* regs = frame.StackBase;
+        Value* regs = state.CurrentRegs();
         const Value* consts = module.GetConsts(frame.ProtoId).data();
 
-    #if ZN_HAS_MUSTTAIL
+#if ZN_HAS_MUSTTAIL
         STEP_TABLE[ip->Slot()](&state, ip, regs, consts);
-    #else
+#else
         while (ip != nullptr)
         {
             const CallFrame& cur = state.CurrentFrame();
-            ip = STEP_TABLE[ip->Slot()](&state, ip, cur.StackBase, module.GetConsts(cur.ProtoId).data());
+            ip =
+                STEP_TABLE[ip->Slot()](&state, ip, state.CurrentRegs(), module.GetConsts(cur.ProtoId).data());
         }
-    #endif
+#endif
         return !state.HasError();
     }
-}
+} // namespace Zenith

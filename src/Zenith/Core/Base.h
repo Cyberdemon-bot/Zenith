@@ -40,29 +40,48 @@
 #endif
 
 #if defined(__clang__) && __has_cpp_attribute(clang::musttail)
-    #define ZN_HAS_MUSTTAIL 1
+	#define ZN_HAS_MUSTTAIL 1
+	#define ZN_MUSTTAIL [[clang::musttail]]
 #elif defined(__GNUC__) && (__GNUC__ >= 15) && __has_cpp_attribute(clang::musttail)
-    #define ZN_HAS_MUSTTAIL 1
+	#define ZN_HAS_MUSTTAIL 1
+	#define ZN_MUSTTAIL [[clang::musttail]]
 #else
-    #define ZN_HAS_MUSTTAIL 0
+	#define ZN_HAS_MUSTTAIL 0
+	#define ZN_MUSTTAIL
+#endif
+
+#if (defined(__clang__) || defined(__GNUC__)) && __has_cpp_attribute(gnu::noinline)
+	#define ZN_HAS_NOINLINE 1
+	#define ZN_NOINLINE [[gnu::noinline]]
+#elif defined(_MSC_VER)
+	#define ZN_HAS_NOINLINE 1
+	#define ZN_NOINLINE __declspec(noinline)
+#else
+	#define ZN_HAS_NOINLINE 0
+	#define ZN_NOINLINE
+#endif
+
+#if (defined(__clang__) || defined(__GNUC__)) && __has_cpp_attribute(gnu::cold)
+	#define ZN_HAS_COLD 1
+	#define ZN_COLD [[gnu::cold]]
+#else
+	#define ZN_HAS_COLD 0
+	#define ZN_COLD
 #endif
 
 namespace Zenith {
 
 	#if ZN_HAS_MUSTTAIL
 		using StepRet = void;
-		#define ZN_NEXT() [[clang::musttail]] return STEP_TABLE[ip->Slot()](state, ip, regs, consts)
-		#define ZN_HALT() return
 	#else
 		struct Instruction;
-		using StepRet = const Instruction*; 
-		#define ZN_NEXT() return ip
-		#define ZN_HALT() return nullptr
+		using StepRet = const Instruction*;
 	#endif
 	
 
 	constexpr size_t DEFAULT_STACK_SIZE = 4096;
-    constexpr size_t MAX_CALL_FRAMES = 256;
+	constexpr size_t MAX_STACK_SIZE = 65536;
+	constexpr size_t MAX_CALL_FRAMES = 256;
 	constexpr uint16_t MAX_Bx = std::numeric_limits<uint16_t>::max();
 	constexpr uint16_t INVALID_PROTO = std::numeric_limits<uint16_t>::max();
 	constexpr uint8_t INVALID_REG = 255;

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Zenith/Core/Assert.h"
 #include "Zenith/Core/Base.h"
 #include "Zenith/VM/Instruction.h"
 #include "Zenith/VM/Value.h"
@@ -76,10 +77,27 @@ namespace Zenith {
         Module(const Module&) = delete;
         Module& operator=(const Module&) = delete;
 
-        const Proto& GetProto(uint16_t id) const;
-        uint16_t GetNumProtos() const { return static_cast<uint16_t>(m_Protos.size()); }
-        std::span<const Instruction> GetCode(uint16_t id) const;
-        std::span<const Value> GetConsts(uint16_t id) const;
+        const Proto& GetProto(uint16_t id) const noexcept
+        {
+            ZN_CORE_ASSERT(id < m_Protos.size(), "Invalid proto id");
+            return m_Protos[id];
+        }
+
+        uint16_t GetNumProtos() const noexcept { return static_cast<uint16_t>(m_Protos.size()); }
+
+        std::span<const Instruction> GetCode(uint16_t id) const noexcept
+        {
+            ZN_CORE_ASSERT(id < m_Protos.size(), "Invalid proto id");
+            const Proto& p = m_Protos[id];
+            return { m_Code.data() + p.CodeOffset, p.CodeCount };
+        }
+
+        std::span<const Value> GetConsts(uint16_t id) const noexcept
+        {
+            ZN_CORE_ASSERT(id < m_Protos.size(), "Invalid proto id");
+            const Proto& p = m_Protos[id];
+            return { m_Constants.data() + p.ConstOffset, p.ConstCount };
+        }
 
         uint16_t Reserve(uint16_t count);
         uint16_t Reserve() { return Reserve(1); }

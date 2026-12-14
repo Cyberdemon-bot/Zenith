@@ -4,6 +4,7 @@
 #include "Zenith/VM/Opcode.h"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 
 namespace Zenith {
@@ -11,6 +12,7 @@ namespace Zenith {
     class State;
     struct Instruction;
     union Value;
+    enum class RuntimeErrorCode : uint8_t;
 
     class Executor 
     {
@@ -20,6 +22,13 @@ namespace Zenith {
     private:
         using StepFn = StepRet(*)(State*, const Instruction*, Value*, const Value*);
 
+        static bool EnsureStack(State* state, size_t needed) noexcept;
+        static RuntimeErrorCode PushFrame(State* state, uint8_t reg_offset, uint16_t proto_id,
+                                          uint8_t max_regs, const Instruction* ip) noexcept;
+        static bool TryPushFrame(State* state, uint8_t reg_offset, uint16_t proto_id,
+                                 uint8_t max_regs, const Instruction* ip) noexcept;
+
+        ZN_NOINLINE ZN_COLD static StepRet StepCallSlow(State* state, const Instruction* ip, Value* regs, const Value* consts);
 
         template<uint32_t Slot>
         static StepRet Step(State*, const Instruction*, Value*, const Value*);

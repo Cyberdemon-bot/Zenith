@@ -11,14 +11,13 @@ namespace Zenith {
     State::State()
     {
         m_Stack.resize(DEFAULT_STACK_SIZE);
-        m_Frames.reserve(MAX_CALL_FRAMES);
     }
 
     void State::SetModule(Ref<const Module> module)
     {
         ZN_CORE_ASSERT(module != nullptr, "Cannot set null module");
         ZN_CORE_ASSERT(module->IsFrozen(), "Module must be frozen");
-        ZN_CORE_ASSERT(m_Frames.empty(), "Cannot swap module while frames active");
+        ZN_CORE_ASSERT(m_FrameCount == 0, "Cannot swap module while frames active");
         m_Module = std::move(module);
     }
 
@@ -26,51 +25,59 @@ namespace Zenith {
     {
         ZN_CORE_ASSERT(m_Module != nullptr, "Module not set");
         ZN_CORE_ASSERT(entryProtoId < m_Module->GetNumProtos(), "Invalid entry proto");
-        m_Frames.clear();
+        m_FrameCount = 0;
         m_Error = {};
 
-        m_Frames.push_back(CallFrame
+        size_t max_regs = m_Module->GetProto(entryProtoId).MaxRegs;
+        if (max_regs > m_Stack.size()) [[unlikely]]
         {
-            .StackBase = m_Stack.data(),
+            [[maybe_unused]] bool ok = GrowStack(max_regs);
+            ZN_CORE_ASSERT(ok, "Entry proto exceeds MAX_STACK_SIZE");
+        }
+
+        m_Frames[m_FrameCount++] = CallFrame
+        {
             .IP = m_Module->GetCode(entryProtoId).data(),
+            .StackOffset = 0,
             .ProtoId = entryProtoId,
-        });
+        };
     }
 
     void State::Reset()
     {
-        m_Frames.clear();
+        m_FrameCount = 0;
         m_Error = {};
     }
 
     Value& State::Reg(uint8_t idx) noexcept
     {
-        ZN_CORE_ASSERT(!m_Frames.empty(), "Reg() called after all frames popped");
-        return m_Frames.back().StackBase[idx];
+        ZN_CORE_ASSERT(m_FrameCount > 0, "Reg() called after all frames popped");
+        return m_Stack[m_Frames[m_FrameCount - 1].StackOffset + idx];
     }
 
     const Value& State::Reg(uint8_t idx) const noexcept
     {
-        ZN_CORE_ASSERT(!m_Frames.empty(), "Reg() called after all frames popped");
-        return m_Frames.back().StackBase[idx];
+        ZN_CORE_ASSERT(m_FrameCount > 0, "Reg() called after all frames popped");
+        return m_Stack[m_Frames[m_FrameCount - 1].StackOffset + idx];
     }
 
-    RuntimeErrorCode State::PushFrame(Value* stackBase, uint16_t protoId, const Instruction* ip) noexcept
+    bool State::GrowStack(size_t needed) noexcept
     {
-        if (m_Frames.size() >= MAX_CALL_FRAMES) [[unlikely]]
-            return RuntimeErrorCode::CallStackOverflow;
-        if (stackBase < m_Stack.data() ||
-            static_cast<size_t>(stackBase - m_Stack.data()) + m_Module->GetProto(protoId).MaxRegs > m_Stack.size()) [[unlikely]]
-            return RuntimeErrorCode::RegisterStackOverflow;
+        if (needed > MAX_STACK_SIZE) [[unlikely]]
+            return false;
 
-        m_Frames.push_back(CallFrame{ stackBase, ip, protoId });
-        return RuntimeErrorCode::None;
+        size_t new_size = m_Stack.size() ? m_Stack.size() : DEFAULT_STACK_SIZE;
+        while (new_size < needed)
+            new_size = (new_size > MAX_STACK_SIZE / 2) ? MAX_STACK_SIZE : (new_size * 2);
+
+        m_Stack.resize(new_size);
+        return true;
     }
 
     void State::Trap(RuntimeErrorCode code, const Instruction* fault_ip) noexcept
     {
-        ZN_CORE_ASSERT(!m_Frames.empty(), "Trap() called without active frame");
-        CallFrame& cur = m_Frames.back();
+        ZN_CORE_ASSERT(m_FrameCount > 0, "Trap() called without active frame");
+        CallFrame& cur = m_Frames[m_FrameCount - 1];
         auto code_span = m_Module->GetCode(cur.ProtoId);
         uint32_t pc = 0;
         if (fault_ip >= code_span.data() && fault_ip < code_span.data() + code_span.size())

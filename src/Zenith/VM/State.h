@@ -3,6 +3,7 @@
 #include "Zenith/Core/Base.h"
 #include "Zenith/VM/Value.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -47,8 +48,8 @@ namespace Zenith {
 
     struct CallFrame
     {
-        Value* StackBase;
         const Instruction* IP;
+        uint32_t StackOffset;
         uint16_t ProtoId;
     };
 
@@ -67,23 +68,25 @@ namespace Zenith {
         const Module& GetModule() const noexcept { return *m_Module; }
         bool HasError() const noexcept { return !m_Error.Ok(); }
         const RuntimeError& GetError() const noexcept { return m_Error; }
-        std::span<const CallFrame> Frames() const noexcept { return m_Frames; }
+        std::span<const CallFrame> Frames() const noexcept { return { m_Frames.data(), m_FrameCount }; }
     private:
         std::vector<Value> m_Stack;
-        std::vector<CallFrame> m_Frames;
-        RuntimeError m_Error;
-
         Ref<const Module> m_Module;
+        RuntimeError m_Error;
+        uint32_t m_FrameCount = 0;
+        std::array<CallFrame, MAX_CALL_FRAMES> m_Frames{};
 
-        CallFrame& CurrentFrame() noexcept { return m_Frames.back(); }
-        const CallFrame& CurrentFrame() const noexcept { return m_Frames.back(); }
+        CallFrame& CurrentFrame() noexcept { return m_Frames[m_FrameCount - 1]; }
+        const CallFrame& CurrentFrame() const noexcept { return m_Frames[m_FrameCount - 1]; }
 
-        RuntimeErrorCode PushFrame(Value* stackBase, uint16_t protoId, const Instruction* ip) noexcept;
-        void PopFrame() noexcept { m_Frames.pop_back(); }
+        Value* CurrentRegs() noexcept { return m_Stack.data() + m_Frames[m_FrameCount - 1].StackOffset; }
+        bool GrowStack(size_t needed) noexcept;
+
+        void PopFrame() noexcept { --m_FrameCount; }
         void Trap(RuntimeErrorCode code, const Instruction* fault_ip) noexcept;
 
-        size_t GetFrameDepth() const noexcept { return m_Frames.size(); }
-        bool IsFramesEmpty() const noexcept { return m_Frames.empty(); }
+        size_t GetFrameDepth() const noexcept { return m_FrameCount; }
+        bool IsFramesEmpty() const noexcept { return m_FrameCount == 0; }
 
         friend class Executor;
     };

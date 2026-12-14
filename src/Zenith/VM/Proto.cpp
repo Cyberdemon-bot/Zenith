@@ -28,26 +28,6 @@ namespace Zenith {
         m_Code[idx].PatchSBx(address);
     }
 
-    const Proto& Module::GetProto(uint16_t id) const 
-    {
-        ZN_CORE_ASSERT(id < m_Protos.size(), "Invalid proto id");
-        return m_Protos[id];
-    }
-
-    std::span<const Instruction> Module::GetCode(uint16_t id) const 
-    {
-        ZN_CORE_ASSERT(id < m_Protos.size(), "Invalid proto id");
-        const Proto& p = m_Protos[id];
-        return { m_Code.data() + p.CodeOffset, p.CodeCount };
-    }
-
-    std::span<const Value> Module::GetConsts(uint16_t id) const 
-    {
-        ZN_CORE_ASSERT(id < m_Protos.size(), "Invalid proto id");
-        const Proto& p = m_Protos[id];
-        return { m_Constants.data() + p.ConstOffset, p.ConstCount };
-    }
-
     uint16_t Module::Reserve(uint16_t count)
     {
         ZN_CORE_ASSERT(!m_Frozen, "Module is frozen");

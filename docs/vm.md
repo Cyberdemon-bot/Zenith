@@ -1,6 +1,6 @@
 # Zenith Virtual Machine & Bytecode ISA Specification
 
-**Last updated:** 2026-12-09
+**Last updated:** 2026-12-14
 
 This document describes the architecture, binary instruction encoding, execution semantics, calling convention, runtime traps, and text assembly syntax of the Zenith VM.
 
@@ -12,7 +12,8 @@ The Zenith VM is a **register-based Three-Address Code (TAC)** bytecode interpre
 
 | Constant | Value | Meaning |
 |---|---|---|
-| `DEFAULT_STACK_SIZE` | `4096` slots | Total `Value` stack capacity per `State` (32 KiB) |
+| `DEFAULT_STACK_SIZE` | `4096` slots | Initial `Value` stack capacity per `State` (32 KiB); grows dynamically on demand |
+| `MAX_STACK_SIZE` | `65536` slots | Maximum `Value` stack capacity per `State` (512 KiB) |
 | `MAX_CALL_FRAMES` | `256` frames | Maximum call stack depth |
 | `INVALID_REG` | `255` | Sentinel; valid per-frame register indices are `R0..R254` (max `MaxRegs = 255`) |
 | `MAX_Bx` | `65535` | Maximum constant pool index / proto ID (`uint16_t`) |
@@ -131,7 +132,7 @@ Offsets in `Jmp`, `Jz`, and `Jnz` are relative to the **next** instruction (`ip`
 ### Functions & Termination
 | Opcode | Format | Variants | Syntax | Semantics |
 |---|---|---|---|---|
-| `Call` | `iABx` | `None` (1) | `Call Ra, Proto#Bx` | Saves caller `IP`, pushes new frame for `Proto[Bx]` with `StackBase = regs + a`; traps on `CallStackOverflow` or `RegisterStackOverflow` |
+| `Call` | `iABx` | `None` (1) | `Call Ra, Proto#Bx` | Saves caller `IP`, pushes new frame for `Proto[Bx]` with `StackOffset = caller.StackOffset + a` (growing `m_Stack` up to `MAX_STACK_SIZE` if needed); traps on `CallStackOverflow` or `RegisterStackOverflow` |
 | `Return` | `iABC` | `None` (1) | `Return Ra, count` | Copies `regs[a..a+b-1]` forward into `regs[0..b-1]` (if `b != 0 && a != 0`). If `frame_depth == 1`, halts cleanly keeping the entry frame alive for inspecting `R[0..b-1]`; otherwise pops the frame and resumes caller. |
 | `Halt` | `iNone` | `None` (1) | `Halt` | Saves `IP` on current frame and halts execution cleanly |
 
@@ -159,7 +160,7 @@ The VM uses an overlapping register window between caller and callee frames:
 
 1. **Caller argument placement:** Caller packs argument slots contiguously starting at `R[a]` (`R[a .. a + N - 1]`).
 2. **`Call Ra, Proto#id`:** Callee frame starts at `new_regs = caller_regs + a`, so `callee.R[0..N-1]` directly aliases `caller.R[a..a+N-1]`.
-3. **Stack capacity check:** `State::PushFrame` verifies `m_Frames.size() < MAX_CALL_FRAMES` and `(stackBase - m_Stack.data()) + proto.MaxRegs <= m_Stack.size()`.
+3. **Stack capacity check:** `State::PushFrame` verifies `m_Frames.size() < MAX_CALL_FRAMES` and ensures `m_Stack` can hold `newOffset + proto.MaxRegs` via `EnsureStack` (doubling capacity up to `MAX_STACK_SIZE`, or trapping `RegisterStackOverflow`).
 4. **Return (`Return Rbase, count`):**
    - Callee copies `count` (`b`) consecutive slots from `callee.R[a .. a + b - 1]` into `callee.R[0 .. b - 1]` (using forward iteration, safe because `a >= 0`).
    - Since `callee.R[0 .. b - 1]` aliases `caller.R[call_a .. call_a + b - 1]`, the caller immediately observes all return values starting at `R[call_a]`.
@@ -178,7 +179,7 @@ When a runtime trap fires (`ZN_TRAP`), `Executor::Execute()` halts immediately, 
 | `DivisionByZero` | `DivS`, `DivU`, `RemS`, or `RemU` with divisor `0` |
 | `IntegerOverflow` | `DivS` or `RemS` with `INT32_MIN / -1` or `INT64_MIN / -1` (or `%`) |
 | `CallStackOverflow` | `Call` when `m_Frames.size() >= MAX_CALL_FRAMES` (`256`) |
-| `RegisterStackOverflow` | `Call` when `stackBase + callee.MaxRegs > m_Stack.size()` (`4096`) |
+| `RegisterStackOverflow` | `Call` when `newOffset + callee.MaxRegs > MAX_STACK_SIZE` (`65536`) |
 
 ---
 
