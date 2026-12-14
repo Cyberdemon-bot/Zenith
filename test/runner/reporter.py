@@ -1,0 +1,285 @@
+from __future__ import annotations
+
+import difflib
+import json
+import os
+from pathlib import Path
+
+from .planner import Mismatch, TestRunResult
+
+try:
+    from rich.console import Console
+    from rich.panel import Panel
+    from rich.table import Table
+    from rich.text import Text
+
+    _HAS_RICH = True
+except ImportError:
+    _HAS_RICH = False
+
+
+TIME_UNITS: tuple[str, ...] = ("auto", "us", "ms")
+
+
+def format_duration(us: int, unit: str = "auto") -> str:
+    if unit == "us":
+        return "<1µs" if us <= 0 else f"{us}µs"
+    if unit == "ms":
+        return f"{us / 1000.0:.2f}ms"
+    # auto
+    if us <= 0:
+        return "<1µs"
+    if us < 1000:
+        return f"{us}µs"
+    return f"{us / 1000.0:.2f}ms"
+
+
+def format_wall_ms(wall_ms: float, unit: str = "auto") -> str:
+    if unit == "us":
+        return f"{int(round(wall_ms * 1000.0))}µs"
+    if unit == "ms":
+        return f"{wall_ms:.2f}ms"
+    if wall_ms < 1.0:
+        us = int(round(wall_ms * 1000.0))
+        return "<1µs" if us <= 0 else f"{us}µs"
+    return f"{wall_ms:.2f}ms"
+
+
+def _fmt_pipeline(timings_us: list[tuple[str, int]], unit: str) -> str:
+    if not timings_us:
+        return ""
+    return "[" + ", ".join(f"{name}: {format_duration(us, unit)}" for name, us in timings_us) + "]"
+
+
+def _format_diff_lines(m: Mismatch) -> list[str]:
+    exp_lines = m.expected.splitlines() if m.expected else []
+    act_lines = m.actual.splitlines() if m.actual else []
+    return list(
+        difflib.unified_diff(
+            exp_lines,
+            act_lines,
+            fromfile=f"expected ({m.section})",
+            tofile=f"actual ({m.section})",
+            lineterm="",
+            n=2,
+        )
+    )
+
+
+class Reporter:
+    def __init__(
+        self,
+        use_color: bool = True,
+        verbose: bool = False,
+        dump: bool = False,
+        unit: str = "auto",
+    ) -> None:
+        if os.environ.get("NO_COLOR") is not None:
+            use_color = False
+        self.use_color = use_color
+        self.verbose = verbose
+        self.dump = dump
+        self.unit = unit
+        self._console = Console(no_color=not use_color, highlight=False) if _HAS_RICH else None
+
+    def _c(self, code: str, text: str) -> str:
+        if not self.use_color:
+            return text
+        return f"\033[{code}m{text}\033[0m"
+
+    def report_all(self, results: list[TestRunResult], wall_ms: float) -> None:
+        if self.verbose:
+            self._print_verbose_table(results)
+
+        if self.dump:
+            for r in results:
+                self._print_dump(r)
+
+        problematic = [r for r in results if r.status not in ("PASS", "UPDATED")]
+        for r in problematic:
+            self._print_problem(r)
+
+        self._print_summary(results, wall_ms)
+
+    def _print_verbose_table(self, results: list[TestRunResult]) -> None:
+        if self._console is not None:
+            table = Table(show_header=True, header_style="bold", box=None, pad_edge=False)
+            table.add_column("STATUS", width=10)
+            table.add_column("TEST CASE", min_width=36)
+            table.add_column("C++ TIME", justify="right", width=9)
+            table.add_column("PIPELINE")
+            style_map = {
+                "PASS": "green",
+                "UPDATED": "cyan",
+                "FAIL": "red",
+                "TIMEOUT": "yellow",
+                "CRASH": "bold red",
+                "ERROR": "red",
+            }
+            for r in results:
+                st = style_map.get(r.status, "white")
+                table.add_row(
+                    Text(f"[{r.status}]", style=st),
+                    r.name,
+                    format_duration(r.total_cpp_us, self.unit),
+                    _fmt_pipeline(r.timings_us, self.unit),
+                )
+            self._console.print(table)
+            return
+
+        print(f"{'STATUS':<10} {'TEST CASE':<40} {'TIME':>8}  PIPELINE")
+        print("-" * 80)
+        color_map = {
+            "PASS": "32",
+            "UPDATED": "36",
+            "FAIL": "31",
+            "TIMEOUT": "33",
+            "CRASH": "1;31",
+            "ERROR": "31",
+        }
+        for r in results:
+            tag = self._c(color_map.get(r.status, "0"), f"[{r.status}]")
+            pad = " " * max(0, 10 - len(r.status) - 2)
+            dur = format_duration(r.total_cpp_us, self.unit)
+            print(f"{tag}{pad} {r.name:<40} {dur:>8}  {_fmt_pipeline(r.timings_us, self.unit)}")
+
+    def _print_dump(self, r: TestRunResult) -> None:
+        if not r.outputs:
+            return
+        print(f"\n=== DUMP: {r.name} ===")
+        for marker, body in r.outputs.items():
+            print(marker)
+            print(body)
+
+    def _print_problem(self, r: TestRunResult) -> None:
+        dur = format_duration(r.total_cpp_us, self.unit)
+        pipe_str = _fmt_pipeline(r.timings_us, self.unit)
+        if self._console is not None:
+            lines: list[Text] = []
+            if r.status == "TIMEOUT":
+                lines.append(Text(f"Killed while executing: {r.last_cmd}", style="yellow"))
+                if r.timings_us:
+                    lines.append(Text(f"Completed before hang: {pipe_str}", style="dim"))
+                if r.stderr:
+                    lines.append(Text(f"stderr:\n{r.stderr}", style="red"))
+            elif r.status == "CRASH":
+                lines.append(Text(f"Worker crashed ({r.crash_signal}) during: {r.last_cmd}", style="bold red"))
+                if r.timings_us:
+                    lines.append(Text(f"Completed before crash: {pipe_str}", style="dim"))
+                if r.stderr:
+                    lines.append(Text(f"stderr:\n{r.stderr}", style="red"))
+            elif r.status == "ERROR":
+                lines.append(Text(f"Fatal error: {r.fatal_error}", style="red"))
+                if r.last_cmd:
+                    lines.append(Text(f"Command: {r.last_cmd}", style="dim"))
+            else:
+                if r.timings_us:
+                    lines.append(Text(f"Pipeline: {pipe_str}", style="dim"))
+                for m in r.mismatches:
+                    lines.append(Text(f"{m.section} mismatch:", style="bold"))
+                    for dl in _format_diff_lines(m):
+                        if dl.startswith("+") and not dl.startswith("+++"):
+                            lines.append(Text("  " + dl, style="green"))
+                        elif dl.startswith("-") and not dl.startswith("---"):
+                            lines.append(Text("  " + dl, style="red"))
+                        elif dl.startswith("@@"):
+                            lines.append(Text("  " + dl, style="cyan"))
+                        else:
+                            lines.append(Text("  " + dl, style="dim"))
+
+            body = Text("\n").join(lines)
+            border = "yellow" if r.status == "TIMEOUT" else "red"
+            self._console.print(Panel(body, title=f"[{r.status}] {r.name} ({dur})", border_style=border))
+            return
+
+        header_color = "33" if r.status == "TIMEOUT" else "31"
+        print(f"\n{self._c(header_color, f'[{r.status}]')} {r.name} ({dur})")
+        if r.status == "TIMEOUT":
+            print(f"  Killed while executing: {r.last_cmd}")
+            if r.timings_us:
+                print(f"  Completed before hang:  {pipe_str}")
+            if r.stderr:
+                print(f"  stderr:\n{r.stderr}")
+        elif r.status == "CRASH":
+            print(f"  Worker crashed ({r.crash_signal}) during: {r.last_cmd}")
+            if r.timings_us:
+                print(f"  Completed before crash: {pipe_str}")
+            if r.stderr:
+                print(f"  stderr:\n{r.stderr}")
+        elif r.status == "ERROR":
+            print(f"  Fatal error: {r.fatal_error}")
+        else:
+            for m in r.mismatches:
+                print(f"  {m.section} mismatch:")
+                for dl in _format_diff_lines(m):
+                    if dl.startswith("+") and not dl.startswith("+++"):
+                        print("    " + self._c("32", dl))
+                    elif dl.startswith("-") and not dl.startswith("---"):
+                        print("    " + self._c("31", dl))
+                    elif dl.startswith("@@"):
+                        print("    " + self._c("36", dl))
+                    else:
+                        print("    " + dl)
+
+    def _print_summary(self, results: list[TestRunResult], wall_ms: float) -> None:
+        total = len(results)
+        passed = sum(1 for r in results if r.status == "PASS")
+        updated = sum(1 for r in results if r.status == "UPDATED")
+        failed = sum(1 for r in results if r.status == "FAIL")
+        timeouts = sum(1 for r in results if r.status == "TIMEOUT")
+        crashes = sum(1 for r in results if r.status == "CRASH")
+        errors = sum(1 for r in results if r.status == "ERROR")
+        total_cpp_us = sum(r.total_cpp_us for r in results)
+
+        slowest = max(results, key=lambda r: r.total_cpp_us) if results else None
+
+        parts = [f"{passed + updated}/{total} passed"]
+        if updated:
+            parts.append(f"{updated} updated")
+        if failed:
+            parts.append(f"{failed} failed")
+        if timeouts:
+            parts.append(f"{timeouts} timeout")
+        if crashes:
+            parts.append(f"{crashes} crash")
+        if errors:
+            parts.append(f"{errors} error")
+
+        timing = f"C++ {format_duration(total_cpp_us, self.unit)} (wall {format_wall_ms(wall_ms, self.unit)})"
+        slow_str = (
+            f"slowest: {slowest.name} ({format_duration(slowest.total_cpp_us, self.unit)})"
+            if slowest
+            else ""
+        )
+        summary = " | ".join(p for p in [", ".join(parts), timing, slow_str] if p)
+
+        all_ok = (failed + timeouts + crashes + errors) == 0
+        if self._console is not None:
+            style = "bold green" if all_ok else "bold red"
+            self._console.print(Text(summary, style=style))
+        else:
+            print(self._c("32" if all_ok else "31", summary))
+
+
+def save_json_report(path: Path, results: list[TestRunResult], wall_ms: float) -> None:
+    payload = {
+        "total": len(results),
+        "passed": sum(1 for r in results if r.status in ("PASS", "UPDATED")),
+        "failed": sum(1 for r in results if r.status not in ("PASS", "UPDATED")),
+        "wall_ms": round(wall_ms, 3),
+        "cpp_ms": round(sum(r.total_cpp_us for r in results) / 1000.0, 3),
+        "cases": [
+            {
+                "name": r.name,
+                "status": r.status,
+                "cpp_us": r.total_cpp_us,
+                "timings_us": [{"stage": s, "us": us} for s, us in r.timings_us],
+                "last_cmd": r.last_cmd,
+                "fatal_error": r.fatal_error,
+                "crash_signal": r.crash_signal,
+            }
+            for r in results
+        ],
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")

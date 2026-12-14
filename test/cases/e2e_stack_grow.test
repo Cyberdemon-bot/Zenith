@@ -1,0 +1,25 @@
+// === INPUT: SOURCE ===
+func grow_sum(n: i64) -> i64 {
+    if n <= 0 {
+        return 0;
+    }
+    // Keep 64 live register slots across the recursive call so depth 150
+    // exceeds DEFAULT_STACK_SIZE (4096) and triggers GrowStack twice (4096 -> 8192 -> 16384).
+    let a = (n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n);
+    let b = (n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n);
+    let c = (n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n);
+    let d = (n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n);
+    let sub = grow_sum(n - 1);
+    let (a0, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) = a;
+    let (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, b15) = b;
+    let (_, _, _, _, _, _, _, c7, _, _, _, _, _, _, _, _) = c;
+    let (_, _, _, d3, _, _, _, _, _, _, _, _, _, _, _, _) = d;
+    return sub + a0 + b15 + c7 + d3 - 3 * n;
+}
+
+func main() -> i64 {
+    return grow_sum(150);
+}
+
+// === EXPECTED VM ===
+R0 = 11325 (I64)

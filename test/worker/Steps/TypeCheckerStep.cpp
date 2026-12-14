@@ -1,5 +1,4 @@
 #include "TypeCheckerStep.h"
-#include "Diff.h"
 #include "StepUtils.h"
 
 #include "Zenith/Tools/Dumper.h"
@@ -23,7 +22,7 @@ std::string TypeCheckerStep::Dump(Zenith::AstView ast, float* outTimeMs)
     std::string dumped;
     {
         ZN_PROFILE_SCOPE(&elapsed);
-        dumped = Diff::Trim(Diff::NormalizeNewlines(
+        dumped = StepUtils::Trim(StepUtils::NormalizeNewlines(
             Zenith::Dumper::DumpTypedAst(ast)));
     }
     if (outTimeMs) *outTimeMs = elapsed;

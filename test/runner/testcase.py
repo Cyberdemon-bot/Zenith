@@ -1,0 +1,298 @@
+from __future__ import annotations
+
+import re
+import struct
+from dataclasses import dataclass, field
+from pathlib import Path
+
+
+INPUT_SOURCE_MARKER = "// === INPUT: SOURCE ==="
+INPUT_ASM_MARKER = "// === INPUT: ASM ==="
+INPUT_BYTECODE_MARKER = "// === INPUT: BYTECODE ==="
+
+EXPECTED_ERRORS_MARKER = "// === EXPECTED ERRORS ==="
+EXPECTED_AST_MARKER = "// === EXPECTED AST ==="
+EXPECTED_TYPES_MARKER = "// === EXPECTED TYPES ==="
+EXPECTED_VM_MARKER = "// === EXPECTED VM ==="
+EXPECTED_DISASM_MARKER = "// === EXPECTED DISASM ==="
+
+_ALL_EXPECTED_MARKERS = (
+    EXPECTED_ERRORS_MARKER,
+    EXPECTED_AST_MARKER,
+    EXPECTED_TYPES_MARKER,
+    EXPECTED_VM_MARKER,
+    EXPECTED_DISASM_MARKER,
+)
+
+
+@dataclass
+class ErrorInfo:
+    line: int
+    col: int
+    message: str = ""
+
+
+@dataclass
+class RegisterExpectation:
+    reg_index: int
+    expected_str: str
+    reg_type: str  # I32, U32, F32, I64, U64, F64, BOOL, or ""
+
+
+@dataclass
+class TestCase:
+    name: str
+    path: Path
+    kind: str = "source"  # "source" or "asm"
+    input_source: str = ""
+    load_error: str = ""
+
+    has_ast: bool = False
+    expected_ast: str = ""
+
+    has_types: bool = False
+    expected_types: str = ""
+
+    has_errors: bool = False
+    expected_errors: list[ErrorInfo] = field(default_factory=list)
+
+    has_vm: bool = False
+    expected_vm: str = ""
+
+    has_disasm: bool = False
+    expected_disasm: str = ""
+
+
+def normalize_newlines(text: str) -> str:
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def format_error(err: ErrorInfo) -> str:
+    base = f"{err.line}:{err.col}"
+    return f"{base} {err.message}" if err.message else base
+
+
+def render_errors(errors: list[ErrorInfo]) -> str:
+    return "\n".join(format_error(e) for e in errors).strip()
+
+
+def render_expected_errors(expected: list[ErrorInfo], actual: list[ErrorInfo]) -> str:
+    lines: list[str] = []
+    for idx, exp in enumerate(expected):
+        msg = exp.message
+        if not msg and idx < len(actual) and actual[idx].line == exp.line and actual[idx].col == exp.col:
+            msg = actual[idx].message
+        lines.append(format_error(ErrorInfo(exp.line, exp.col, msg)))
+    return "\n".join(lines).strip()
+
+
+_ERROR_LINE_RE = re.compile(r"^(\d+):(\d+)(?:\s+(.*))?$")
+
+
+def parse_error_line(line: str) -> ErrorInfo | None:
+    m = _ERROR_LINE_RE.match(line.strip())
+    if not m:
+        return None
+    return ErrorInfo(int(m.group(1)), int(m.group(2)), (m.group(3) or "").strip())
+
+
+def load_test_case(path: Path, root: Path) -> TestCase:
+    rel = path.relative_to(root).with_suffix("")
+    tc = TestCase(name=rel.as_posix(), path=path)
+
+    content = normalize_newlines(path.read_text(encoding="utf-8"))
+    trimmed = content.strip()
+
+    if trimmed.startswith(INPUT_SOURCE_MARKER):
+        tc.kind = "source"
+        source_offset = content.find(INPUT_SOURCE_MARKER) + len(INPUT_SOURCE_MARKER)
+    elif trimmed.startswith(INPUT_ASM_MARKER):
+        tc.kind = "asm"
+        source_offset = content.find(INPUT_ASM_MARKER) + len(INPUT_ASM_MARKER)
+    elif trimmed.startswith(INPUT_BYTECODE_MARKER):
+        tc.kind = "asm"
+        source_offset = content.find(INPUT_BYTECODE_MARKER) + len(INPUT_BYTECODE_MARKER)
+    else:
+        tc.kind = "source"
+        source_offset = 0
+
+    markers: list[tuple[int, str]] = []
+    for tag in _ALL_EXPECTED_MARKERS:
+        pos = content.find(tag, source_offset)
+        if pos != -1:
+            markers.append((pos, tag))
+    markers.sort(key=lambda item: item[0])
+
+    input_end = markers[0][0] if markers else len(content)
+    raw_input = content[source_offset:input_end]
+    if raw_input.startswith("\n"):
+        raw_input = raw_input[1:]
+    tc.input_source = raw_input
+
+    for idx, (pos, tag) in enumerate(markers):
+        begin = pos + len(tag)
+        end = markers[idx + 1][0] if idx + 1 < len(markers) else len(content)
+        body = content[begin:end]
+
+        if tag == EXPECTED_AST_MARKER:
+            tc.has_ast = True
+            tc.expected_ast = body.strip()
+        elif tag == EXPECTED_TYPES_MARKER:
+            tc.has_types = True
+            tc.expected_types = body.strip()
+        elif tag == EXPECTED_VM_MARKER:
+            tc.has_vm = True
+            tc.expected_vm = body.strip()
+        elif tag == EXPECTED_DISASM_MARKER:
+            tc.has_disasm = True
+            tc.expected_disasm = body.strip()
+        elif tag == EXPECTED_ERRORS_MARKER:
+            tc.has_errors = True
+            for raw_line in body.split("\n"):
+                line = raw_line.strip()
+                if not line or line.startswith("//"):
+                    continue
+                parsed = parse_error_line(line)
+                if parsed is None:
+                    tc.load_error = (
+                        f"Invalid error expectation '{line}' (expected 'LINE:COL [message]')"
+                    )
+                    break
+                tc.expected_errors.append(parsed)
+
+    return tc
+
+
+def discover_test_cases(root_dir: Path, filter_pattern: str | None = None) -> list[TestCase]:
+    paths = sorted(p for p in root_dir.rglob("*.test") if p.is_file())
+    cases: list[TestCase] = []
+    regex: re.Pattern[str] | None = None
+    if filter_pattern:
+        try:
+            regex = re.compile(filter_pattern)
+        except re.error:
+            regex = None
+
+    for path in paths:
+        tc = load_test_case(path, root_dir)
+        if filter_pattern:
+            if regex is not None:
+                if not regex.search(tc.name):
+                    continue
+            elif filter_pattern not in tc.name:
+                continue
+        cases.append(tc)
+    return cases
+
+
+def parse_vm_expectations(expected_block: str) -> list[RegisterExpectation]:
+    expects: list[RegisterExpectation] = []
+    for raw_line in expected_block.split("\n"):
+        line = raw_line.strip()
+        if not line or line.startswith("//") or line.startswith(";"):
+            continue
+        if line[0] not in ("R", "r"):
+            continue
+        eq_pos = line.find("=")
+        if eq_pos == -1:
+            continue
+        reg_str = line[1:eq_pos].strip()
+        if not reg_str.isdigit():
+            continue
+        reg_idx = int(reg_str)
+        if reg_idx < 0 or reg_idx > 255:
+            continue
+
+        right = line[eq_pos + 1 :].strip()
+        reg_type = ""
+        open_p = right.find("(")
+        close_p = right.rfind(")")
+        if open_p != -1 and close_p != -1 and close_p > open_p:
+            reg_type = right[open_p + 1 : close_p].strip()
+            right = right[:open_p].strip()
+
+        expects.append(RegisterExpectation(reg_idx, right, reg_type))
+    return expects
+
+
+_U64 = struct.Struct("<Q")
+_I64 = struct.Struct("<q")
+_I32 = struct.Struct("<i")
+_U32 = struct.Struct("<I")
+_F32 = struct.Struct("<f")
+_F64 = struct.Struct("<d")
+
+
+def _format_float_cpp(val: float) -> str:
+    return f"{val:.6g}"
+
+
+def _decode_u64(u64: int, reg_type: str, expected_str: str) -> str:
+    if reg_type == "U64":
+        return f"{u64} (U64)"
+    if reg_type == "BOOL":
+        return f"{'true' if u64 != 0 else 'false'} (BOOL)"
+
+    raw8 = _U64.pack(u64 & 0xFFFFFFFFFFFFFFFF)
+    raw4 = raw8[:4]
+
+    if reg_type == "I32":
+        return f"{_I32.unpack(raw4)[0]} (I32)"
+    if reg_type == "U32":
+        return f"{_U32.unpack(raw4)[0]} (U32)"
+    if reg_type == "F32":
+        return f"{_format_float_cpp(_F32.unpack(raw4)[0])} (F32)"
+    if reg_type == "I64":
+        return f"{_I64.unpack(raw8)[0]} (I64)"
+    if reg_type == "F64":
+        return f"{_format_float_cpp(_F64.unpack(raw8)[0])} (F64)"
+
+    if "." in expected_str:
+        return _format_float_cpp(_F32.unpack(raw4)[0])
+    return str(_I64.unpack(raw8)[0])
+
+
+def format_vm_result(trapped: bool, trap_msg: str, regs: list[int], expected_vm: str) -> str:
+    if trapped:
+        return trap_msg.strip()
+
+    expects = parse_vm_expectations(expected_vm)
+    lines: list[str] = []
+    if expects:
+        for exp in expects:
+            val = regs[exp.reg_index] if exp.reg_index < len(regs) else 0
+            lines.append(f"R{exp.reg_index} = {_decode_u64(val, exp.reg_type, exp.expected_str)}")
+    else:
+        for idx, val in enumerate(regs):
+            if val != 0 or idx == 0:
+                i32_val = _I32.unpack(_U64.pack(val & 0xFFFFFFFFFFFFFFFF)[:4])[0]
+                lines.append(f"R{idx} = {i32_val} (I32)")
+
+    return "\n".join(lines).strip()
+
+
+def build_updated_content(
+    tc: TestCase,
+    outputs: dict[str, str],
+    actual_errors: list[ErrorInfo],
+) -> str:
+    parts: list[str] = []
+    header = INPUT_ASM_MARKER if tc.kind == "asm" else INPUT_SOURCE_MARKER
+    parts.append(header + "\n")
+    parts.append(tc.input_source)
+    if not tc.input_source.endswith("\n"):
+        parts.append("\n")
+
+    if actual_errors:
+        parts.append(f"{EXPECTED_ERRORS_MARKER}\n{render_errors(actual_errors)}\n\n")
+
+    for marker in (
+        EXPECTED_AST_MARKER,
+        EXPECTED_TYPES_MARKER,
+        EXPECTED_VM_MARKER,
+        EXPECTED_DISASM_MARKER,
+    ):
+        if marker in outputs:
+            parts.append(f"{marker}\n{outputs[marker]}\n\n")
+
+    return "".join(parts).rstrip("\r\n") + "\n"

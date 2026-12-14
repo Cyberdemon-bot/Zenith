@@ -1,0 +1,27 @@
+// === INPUT: ASM ===
+; Proto #0: Sum(n: R0) -> R0, uses 200 regs and calls at R180
+.proto
+.params 1
+.regs 200
+
+Jz        R0, base_case
+LoadImm   R1, 1
+Sub.I32   R180, R0, R1
+Call      R180, Proto#0
+Add.I32   R0, R0, R180
+Return    R0, 1
+
+base_case:
+Return    R0, 1
+
+; Proto #1: Main entry
+.proto
+.params 0
+.regs 4
+
+LoadImm   R0, 50
+Call      R0, Proto#0
+Halt
+
+// === EXPECTED VM ===
+R0 = 1275 (I32)

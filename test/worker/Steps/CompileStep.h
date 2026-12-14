@@ -1,6 +1,6 @@
 #pragma once
 
-#include "TestCase.h"
+#include "StepUtils.h"
 
 #include "Zenith/Compiler/CodeGen.h"
 #include "Zenith/Core/Base.h"

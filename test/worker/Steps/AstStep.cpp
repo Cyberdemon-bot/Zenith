@@ -1,5 +1,4 @@
 #include "AstStep.h"
-#include "Diff.h"
 #include "StepUtils.h"
 
 #include "Zenith/Tools/Dumper.h"
@@ -23,7 +22,7 @@ std::string AstStep::Dump(Zenith::AstView ast, float* outTimeMs)
     std::string dumped;
     {
         ZN_PROFILE_SCOPE(&elapsed);
-        dumped = Diff::Trim(Diff::NormalizeNewlines(Zenith::Dumper::DumpTreeAst(ast)));
+        dumped = StepUtils::Trim(StepUtils::NormalizeNewlines(Zenith::Dumper::DumpTreeAst(ast)));
     }
     if (outTimeMs) *outTimeMs = elapsed;
     return dumped;

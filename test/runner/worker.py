@@ -1,0 +1,250 @@
+from __future__ import annotations
+
+import json
+import os
+import queue
+import shutil
+import signal
+import subprocess
+import threading
+from pathlib import Path
+from typing import Any
+
+
+class WorkerError(Exception):
+    pass
+
+
+class WorkerTimeoutError(WorkerError):
+    def __init__(self, cmd: str, timeout_ms: int, stderr: str) -> None:
+        super().__init__(f"Timeout after {timeout_ms}ms on command '{cmd}'")
+        self.cmd = cmd
+        self.timeout_ms = timeout_ms
+        self.stderr = stderr
+
+
+class WorkerCrashError(WorkerError):
+    def __init__(self, cmd: str, returncode: int | None, signal_name: str, stderr: str) -> None:
+        super().__init__(f"Worker crashed ({signal_name}) on command '{cmd}'")
+        self.cmd = cmd
+        self.returncode = returncode
+        self.signal_name = signal_name
+        self.stderr = stderr
+
+
+def _find_xmake() -> str:
+    found = shutil.which("xmake")
+    if found:
+        return found
+    for candidate in ("/opt/homebrew/bin/xmake", "/usr/local/bin/xmake"):
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+    raise RuntimeError("Could not find 'xmake' in PATH or /opt/homebrew/bin/xmake")
+
+
+def resolve_worker_binary(
+    explicit_path: str | None = None,
+    build_first: bool = False,
+    project_root: Path | None = None,
+) -> Path:
+    if explicit_path:
+        path = Path(explicit_path)
+        if not path.is_file():
+            raise FileNotFoundError(f"TestWorker binary not found: {path}")
+        return path
+
+    xmake = _find_xmake()
+    cwd = str(project_root) if project_root else None
+
+    if build_first:
+        proc = subprocess.run([xmake, "build", "TestWorker"], cwd=cwd)
+        if proc.returncode != 0:
+            raise RuntimeError(f"xmake build TestWorker failed (exit {proc.returncode})")
+
+    lua = (
+        "import('core.project.config'); "
+        "import('core.project.project'); "
+        "config.load(); "
+        "print(project.target('TestWorker'):targetfile())"
+    )
+    res = subprocess.run(
+        [xmake, "l", "-c", lua],
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if res.returncode != 0:
+        raise RuntimeError(f"Failed to query TestWorker path from xmake:\n{res.stderr.strip()}")
+
+    lines = [line.strip() for line in res.stdout.splitlines() if line.strip()]
+    if not lines:
+        raise RuntimeError("xmake returned empty targetfile for TestWorker")
+
+    target_path = Path(lines[-1])
+    if not target_path.is_absolute() and project_root is not None:
+        target_path = project_root / target_path
+    if not target_path.is_file():
+        raise FileNotFoundError(
+            f"TestWorker binary not found at '{target_path}'. Run 'xmake build TestWorker' or pass --build."
+        )
+    return target_path
+
+
+def _describe_returncode(rc: int | None) -> str:
+    if rc is None:
+        return "unknown"
+    if rc < 0:
+        sig_num = -rc
+        try:
+            name = signal.Signals(sig_num).name
+            return f"{name} (exit {rc})"
+        except ValueError:
+            return f"signal {sig_num} (exit {rc})"
+    return f"exit {rc}"
+
+
+class WorkerClient:
+    def __init__(self, binary_path: Path, cwd: Path | None = None) -> None:
+        self.binary_path = binary_path
+        self.cwd = cwd
+        self._proc: subprocess.Popen[bytes] | None = None
+        self._stdout_q: queue.Queue[bytes | None] = queue.Queue()
+        self._stderr_lock = threading.Lock()
+        self._stderr_chunks: list[bytes] = []
+        self._start()
+
+    def _start(self) -> None:
+        self._stdout_q = queue.Queue()
+        with self._stderr_lock:
+            self._stderr_chunks.clear()
+
+        self._proc = subprocess.Popen(
+            [str(self.binary_path)],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            cwd=str(self.cwd) if self.cwd else None,
+            bufsize=0,
+        )
+
+        stdout_pipe = self._proc.stdout
+        stderr_pipe = self._proc.stderr
+        out_q = self._stdout_q
+
+        def _read_stdout() -> None:
+            assert stdout_pipe is not None
+            try:
+                while True:
+                    line = stdout_pipe.readline()
+                    if not line:
+                        break
+                    out_q.put(line)
+            finally:
+                out_q.put(None)
+
+        def _read_stderr() -> None:
+            assert stderr_pipe is not None
+            while True:
+                chunk = stderr_pipe.read(4096)
+                if not chunk:
+                    break
+                with self._stderr_lock:
+                    self._stderr_chunks.append(chunk)
+
+        threading.Thread(target=_read_stdout, daemon=True).start()
+        threading.Thread(target=_read_stderr, daemon=True).start()
+
+    def drain_stderr(self) -> str:
+        with self._stderr_lock:
+            if not self._stderr_chunks:
+                return ""
+            raw = b"".join(self._stderr_chunks)
+            self._stderr_chunks.clear()
+        return raw.decode("utf-8", errors="replace").strip()
+
+    def _close_pipes(self, proc: subprocess.Popen[bytes]) -> None:
+        for pipe in (proc.stdin, proc.stdout, proc.stderr):
+            if pipe is not None:
+                try:
+                    pipe.close()
+                except Exception:
+                    pass
+
+    def _kill_process(self) -> int | None:
+        proc = self._proc
+        self._proc = None
+        if proc is None:
+            return None
+        try:
+            if proc.poll() is None:
+                proc.kill()
+            return proc.wait(timeout=2.0)
+        except Exception:
+            return proc.poll()
+        finally:
+            self._close_pipes(proc)
+
+    def restart(self) -> None:
+        self._kill_process()
+        self._start()
+
+    def send(self, command_line: str, payload: bytes = b"", timeout_ms: int = 2000) -> dict[str, Any]:
+        if self._proc is None:
+            self.restart()
+
+        assert self._proc is not None and self._proc.stdin is not None
+        wire = (command_line + "\n").encode("utf-8") + payload
+        try:
+            self._proc.stdin.write(wire)
+            self._proc.stdin.flush()
+        except (BrokenPipeError, OSError):
+            rc = self._kill_process()
+            stderr_text = self.drain_stderr()
+            self._start()
+            raise WorkerCrashError(command_line, rc, _describe_returncode(rc), stderr_text)
+
+        timeout_s = max(timeout_ms, 1) / 1000.0
+        try:
+            raw_line = self._stdout_q.get(timeout=timeout_s)
+        except queue.Empty:
+            self._kill_process()
+            stderr_text = self.drain_stderr()
+            self._start()
+            raise WorkerTimeoutError(command_line, timeout_ms, stderr_text)
+
+        if raw_line is None:
+            rc = self._kill_process()
+            stderr_text = self.drain_stderr()
+            self._start()
+            raise WorkerCrashError(command_line, rc, _describe_returncode(rc), stderr_text)
+
+        text = raw_line.decode("utf-8", errors="replace").strip()
+        try:
+            return json.loads(text)
+        except json.JSONDecodeError as exc:
+            rc = self._kill_process()
+            stderr_text = self.drain_stderr()
+            self._start()
+            detail = f"Malformed JSON from worker: {text!r} ({exc})"
+            if stderr_text:
+                detail = f"{detail}\n{stderr_text}"
+            raise WorkerCrashError(command_line, rc, _describe_returncode(rc), detail)
+
+    def close(self) -> None:
+        proc = self._proc
+        if proc is None:
+            return
+        self._proc = None
+        try:
+            if proc.poll() is None and proc.stdin is not None:
+                proc.stdin.write(b"QUIT\n")
+                proc.stdin.flush()
+                proc.stdin.close()
+                proc.wait(timeout=1.0)
+        except Exception:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=1.0)
+        finally:
+            self._close_pipes(proc)
