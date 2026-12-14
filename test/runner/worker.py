@@ -6,6 +6,7 @@ import queue
 import shutil
 import signal
 import subprocess
+import sys
 import threading
 from pathlib import Path
 from typing import Any
@@ -36,10 +37,28 @@ def _find_xmake() -> str:
     found = shutil.which("xmake")
     if found:
         return found
-    for candidate in ("/opt/homebrew/bin/xmake", "/usr/local/bin/xmake"):
-        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
-            return candidate
-    raise RuntimeError("Could not find 'xmake' in PATH or /opt/homebrew/bin/xmake")
+
+    candidates: list[Path] = []
+    if sys.platform == "darwin":
+        candidates = [Path("/opt/homebrew/bin/xmake"), Path("/usr/local/bin/xmake")]
+    elif sys.platform == "win32":
+        home = Path.home()
+        candidates.append(home / "scoop" / "shims" / "xmake.exe")
+        for env_var in ("LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)"):
+            base = os.environ.get(env_var)
+            if base:
+                candidates.append(Path(base) / "xmake" / "xmake.exe")
+    else:
+        candidates = [
+            Path("/usr/local/bin/xmake"),
+            Path("/usr/bin/xmake"),
+            Path.home() / ".local" / "bin" / "xmake",
+        ]
+
+    for candidate in candidates:
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            return str(candidate)
+    raise RuntimeError("Could not find 'xmake' in PATH or standard install locations")
 
 
 def resolve_worker_binary(
@@ -91,6 +110,15 @@ def resolve_worker_binary(
     return target_path
 
 
+_WIN_NTSTATUS: dict[int, str] = {
+    0xC0000005: "STATUS_ACCESS_VIOLATION",
+    0xC00000FD: "STATUS_STACK_OVERFLOW",
+    0xC0000094: "STATUS_INTEGER_DIVIDE_BY_ZERO",
+    0xC000001D: "STATUS_ILLEGAL_INSTRUCTION",
+    0x80000003: "STATUS_BREAKPOINT",
+}
+
+
 def _describe_returncode(rc: int | None) -> str:
     if rc is None:
         return "unknown"
@@ -101,6 +129,12 @@ def _describe_returncode(rc: int | None) -> str:
             return f"{name} (exit {rc})"
         except ValueError:
             return f"signal {sig_num} (exit {rc})"
+    if sys.platform == "win32":
+        code = rc & 0xFFFFFFFF
+        if code in _WIN_NTSTATUS:
+            return f"{_WIN_NTSTATUS[code]} (0x{code:08X})"
+        if code >= 0x80000000:
+            return f"0x{code:08X}"
     return f"exit {rc}"
 
 

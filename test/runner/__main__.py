@@ -95,6 +95,12 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
 
 
 def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
     args = parse_args(sys.argv[1:] if argv is None else argv)
     project_root = Path(__file__).resolve().parent.parent.parent
     cases_dir = Path(args.dir)

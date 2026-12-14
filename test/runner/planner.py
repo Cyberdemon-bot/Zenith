@@ -245,7 +245,7 @@ def run_test_case(
         new_content = build_updated_content(tc, res.outputs, actual_errors)
         old_content = tc.path.read_text(encoding="utf-8")
         if new_content != old_content:
-            tc.path.write_text(new_content, encoding="utf-8")
+            tc.path.write_text(new_content, encoding="utf-8", newline="\n")
             res.status = "UPDATED"
         else:
             res.status = "PASS"
