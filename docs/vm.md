@@ -8,7 +8,7 @@ This document describes the architecture, binary instruction encoding, execution
 
 ## 1. Execution Architecture & Limits
 
-The Zenith VM is a **register-based Three-Address Code (TAC)** bytecode interpreter using tail-call threaded dispatch (`STEP_TABLE[DISPATCH_SIZE]` with `[[clang::musttail]]` when `ZN_HAS_MUSTTAIL` is enabled, or a `while` loop fallback).
+The Zenith VM is a **register-based Three-Address Code (TAC)** bytecode interpreter using tail-call threaded dispatch (`STEP_TABLE[DISPATCH_SIZE]` with `ZN_MUSTTAIL` / `[[clang::musttail]]` when `ZN_HAS_MUSTTAIL` is enabled, or a `while` loop fallback). Call frames are stored inline in `State` (`std::array<CallFrame, MAX_CALL_FRAMES>` + `m_FrameCount`) with zero heap indirection, and the `Opcode::Call` handler splits hot frame push (`TryPushFrame`) from the cold stack-growth/trap path (`ZN_NOINLINE ZN_COLD StepCallSlow`) so the fast path compiles as a frameless leaf tail call.
 
 | Constant | Value | Meaning |
 |---|---|---|
@@ -160,7 +160,7 @@ The VM uses an overlapping register window between caller and callee frames:
 
 1. **Caller argument placement:** Caller packs argument slots contiguously starting at `R[a]` (`R[a .. a + N - 1]`).
 2. **`Call Ra, Proto#id`:** Callee frame starts at `new_regs = caller_regs + a`, so `callee.R[0..N-1]` directly aliases `caller.R[a..a+N-1]`.
-3. **Stack capacity check:** `State::PushFrame` verifies `m_Frames.size() < MAX_CALL_FRAMES` and ensures `m_Stack` can hold `newOffset + proto.MaxRegs` via `EnsureStack` (doubling capacity up to `MAX_STACK_SIZE`, or trapping `RegisterStackOverflow`).
+3. **Stack capacity check (hot/cold split):** `Executor::TryPushFrame` checks `m_FrameCount < MAX_CALL_FRAMES` and `newOffset + proto.MaxRegs <= m_Stack.size()` on the hot path. Only when capacity is exceeded does `Call` branch to `ZN_NOINLINE ZN_COLD Executor::StepCallSlow`, which calls `Executor::PushFrame` → `Executor::EnsureStack` → `State::GrowStack` (doubling capacity up to `MAX_STACK_SIZE`, or trapping `CallStackOverflow` / `RegisterStackOverflow`).
 4. **Return (`Return Rbase, count`):**
    - Callee copies `count` (`b`) consecutive slots from `callee.R[a .. a + b - 1]` into `callee.R[0 .. b - 1]` (using forward iteration, safe because `a >= 0`).
    - Since `callee.R[0 .. b - 1]` aliases `caller.R[call_a .. call_a + b - 1]`, the caller immediately observes all return values starting at `R[call_a]`.
@@ -178,7 +178,7 @@ When a runtime trap fires (`ZN_TRAP`), `Executor::Execute()` halts immediately, 
 | `None` | No error |
 | `DivisionByZero` | `DivS`, `DivU`, `RemS`, or `RemU` with divisor `0` |
 | `IntegerOverflow` | `DivS` or `RemS` with `INT32_MIN / -1` or `INT64_MIN / -1` (or `%`) |
-| `CallStackOverflow` | `Call` when `m_Frames.size() >= MAX_CALL_FRAMES` (`256`) |
+| `CallStackOverflow` | `Call` when `m_FrameCount >= MAX_CALL_FRAMES` (`256`) |
 | `RegisterStackOverflow` | `Call` when `newOffset + callee.MaxRegs > MAX_STACK_SIZE` (`65536`) |
 
 ---
