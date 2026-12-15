@@ -6,6 +6,7 @@ import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 from pathlib import Path
 
 # Support running directly via `python3 test/runner` as well as `python3 -m test.runner`
@@ -39,7 +40,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         help="Directory containing .test files (default: test/cases)",
     )
     parser.add_argument(
-        "-t", "--timeout",
+        "-t",
+        "--timeout",
         type=int,
         default=2000,
         help="Per-command timeout in ms, 0 to disable (default: 2000)",
@@ -70,14 +72,42 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         action="store_true",
         help="Run in fast CLI mode without importing Textual",
     )
-    cli_group.add_argument("-f", "--filter", default=None, help="Filter test names by substring or regex")
-    cli_group.add_argument("-u", "--update", action="store_true", help="Update expected sections in .test files")
-    cli_group.add_argument("-v", "--verbose", action="store_true", help="Print full table for every test case")
-    cli_group.add_argument("-d", "--dump", action="store_true", help="Dump all intermediate artifacts")
-    cli_group.add_argument("--fail-fast", action="store_true", help="Stop on first failing/crashed/timed-out test")
-    cli_group.add_argument("--no-color", action="store_true", help="Disable ANSI color output")
-    cli_group.add_argument("-j", "--jobs", type=int, default=None, help="Number of parallel TestWorker processes")
-    cli_group.add_argument("--save", default=None, help="Save structured JSON timing/status report to file")
+    cli_group.add_argument(
+        "-f", "--filter", default=None, help="Filter test names by substring or regex"
+    )
+    cli_group.add_argument(
+        "-u",
+        "--update",
+        action="store_true",
+        help="Update expected sections in .test files",
+    )
+    cli_group.add_argument(
+        "-v",
+        "--verbose",
+        action="store_true",
+        help="Print full table for every test case",
+    )
+    cli_group.add_argument(
+        "-d", "--dump", action="store_true", help="Dump all intermediate artifacts"
+    )
+    cli_group.add_argument(
+        "--fail-fast",
+        action="store_true",
+        help="Stop on first failing/crashed/timed-out test",
+    )
+    cli_group.add_argument(
+        "--no-color", action="store_true", help="Disable ANSI color output"
+    )
+    cli_group.add_argument(
+        "-j",
+        "--jobs",
+        type=int,
+        default=None,
+        help="Number of parallel TestWorker processes",
+    )
+    cli_group.add_argument(
+        "--save", default=None, help="Save structured JSON timing/status report to file"
+    )
 
     args = parser.parse_args(argv)
 
@@ -181,13 +211,13 @@ def _run_suite(
 def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         if isinstance(stream, io.TextIOWrapper):
-            try:
+            with suppress(AttributeError, OSError, ValueError):
                 stream.reconfigure(encoding="utf-8", errors="replace")
-            except Exception:
-                pass
     args = parse_args(sys.argv[1:] if argv is None else argv)
     project_root = Path(__file__).resolve().parent.parent.parent
-    cases_dir = Path(args.dir) if args.dir is not None else (project_root / "test" / "cases")
+    cases_dir = (
+        Path(args.dir) if args.dir is not None else (project_root / "test" / "cases")
+    )
     if not cases_dir.is_dir():
         print(f"Test directory not found: {cases_dir}", file=sys.stderr)
         return 2
@@ -209,7 +239,9 @@ def main(argv: list[str] | None = None) -> int:
             top_pkg = (exc.name or "").split(".", 1)[0]
             if top_pkg not in ("textual", "rich"):
                 raise
-            print(f"TUI unavailable ({exc}); falling back to CLI mode.", file=sys.stderr)
+            print(
+                f"TUI unavailable ({exc}); falling back to CLI mode.", file=sys.stderr
+            )
         else:
             return run_tui(
                 cases_dir=cases_dir,
