@@ -14,9 +14,14 @@ if _pkg_parent not in sys.path:
     sys.path.insert(0, _pkg_parent)
 
 from test.runner.planner import TestRunResult, run_test_case
-from test.runner.reporter import TIME_UNITS, Reporter, save_json_report
+from test.runner.reporter import (
+    TIME_UNITS,
+    Reporter,
+    save_json_report,
+    save_multi_mode_json_report,
+)
 from test.runner.testcase import TestCase, discover_test_cases
-from test.runner.worker import WorkerClient, resolve_worker_binary
+from test.runner.worker import WorkerClient, resolve_worker_binaries
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
@@ -48,7 +53,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "--build",
         action="store_true",
-        help="Build TestWorker via xmake before running",
+        help="Build debug and release TestWorker binaries via xmake before running",
     )
     parser.add_argument(
         "--worker",
@@ -106,59 +111,14 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     return args
 
 
-def main(argv: list[str] | None = None) -> int:
-    for stream in (sys.stdout, sys.stderr):
-        if isinstance(stream, io.TextIOWrapper):
-            try:
-                stream.reconfigure(encoding="utf-8", errors="replace")
-            except Exception:
-                pass
-    args = parse_args(sys.argv[1:] if argv is None else argv)
-    project_root = Path(__file__).resolve().parent.parent.parent
-    cases_dir = Path(args.dir)
-    if not cases_dir.is_dir():
-        print(f"Test directory not found: {cases_dir}", file=sys.stderr)
-        return 2
-
-    try:
-        worker_bin = resolve_worker_binary(
-            explicit_path=args.worker,
-            build_first=args.build,
-            project_root=project_root,
-        )
-    except Exception as exc:
-        print(f"Error: {exc}", file=sys.stderr)
-        return 2
-
-    if not args.no_ui and sys.stdin.isatty() and sys.stdout.isatty():
-        try:
-            from test.runner.tui import run_tui
-        except ModuleNotFoundError as exc:
-            top_pkg = (exc.name or "").split(".", 1)[0]
-            if top_pkg not in ("textual", "rich"):
-                raise
-            print(f"TUI unavailable ({exc}); falling back to CLI mode.", file=sys.stderr)
-        else:
-            return run_tui(
-                cases_dir=cases_dir,
-                project_root=project_root,
-                worker_bin=worker_bin,
-                timeout_ms=args.timeout,
-                unit=args.unit,
-                explicit_worker=args.worker,
-            )
-
-    cases = discover_test_cases(cases_dir, filter_pattern=args.filter)
-    if not cases:
-        print("No matching test cases found.")
-        return 0
-
-    reporter = Reporter(
-        use_color=not args.no_color,
-        verbose=args.verbose,
-        dump=args.dump,
-        unit=args.unit,
-    )
+def _run_suite(
+    cases: list[TestCase],
+    worker_bin: Path,
+    project_root: Path,
+    args: argparse.Namespace,
+    *,
+    update: bool = False,
+) -> tuple[list[TestRunResult], float]:
     results: list[TestRunResult] = []
     jobs = min(args.jobs or 1, len(cases))
 
@@ -170,7 +130,7 @@ def main(argv: list[str] | None = None) -> int:
                     worker,
                     tc,
                     timeout_ms=args.timeout,
-                    update=args.update,
+                    update=update,
                     dump=args.dump,
                 )
                 results.append(res)
@@ -198,7 +158,7 @@ def main(argv: list[str] | None = None) -> int:
                 _get_worker(),
                 tc,
                 timeout_ms=args.timeout,
-                update=args.update,
+                update=update,
                 dump=args.dump,
             )
             if args.fail_fast and res.status not in ("PASS", "UPDATED"):
@@ -215,12 +175,96 @@ def main(argv: list[str] | None = None) -> int:
                 w.close()
 
     wall_ms = (time.perf_counter() - t0) * 1000.0
-    reporter.report_all(results, wall_ms)
+    return results, wall_ms
+
+
+def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
+    args = parse_args(sys.argv[1:] if argv is None else argv)
+    project_root = Path(__file__).resolve().parent.parent.parent
+    cases_dir = Path(args.dir)
+    if not cases_dir.is_dir():
+        print(f"Test directory not found: {cases_dir}", file=sys.stderr)
+        return 2
+
+    try:
+        targets = resolve_worker_binaries(
+            explicit_path=args.worker,
+            build_first=args.build,
+            project_root=project_root,
+        )
+    except Exception as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
+
+    if not args.no_ui and sys.stdin.isatty() and sys.stdout.isatty():
+        try:
+            from test.runner.tui import run_tui
+        except ModuleNotFoundError as exc:
+            top_pkg = (exc.name or "").split(".", 1)[0]
+            if top_pkg not in ("textual", "rich"):
+                raise
+            print(f"TUI unavailable ({exc}); falling back to CLI mode.", file=sys.stderr)
+        else:
+            return run_tui(
+                cases_dir=cases_dir,
+                project_root=project_root,
+                targets=targets,
+                timeout_ms=args.timeout,
+                unit=args.unit,
+                explicit_worker=args.worker,
+            )
+
+    cases = discover_test_cases(cases_dir, filter_pattern=args.filter)
+    if not cases:
+        print("No matching test cases found.")
+        return 0
+
+    reporter = Reporter(
+        use_color=not args.no_color,
+        verbose=args.verbose,
+        dump=args.dump,
+        unit=args.unit,
+    )
+    mode_runs: list[tuple[str, list[TestRunResult], float]] = []
+    for idx, (mode_name, worker_bin) in enumerate(targets):
+        if len(targets) > 1:
+            if idx > 0:
+                print()
+            reporter.print_mode_header(mode_name)
+        if idx > 0 and args.update:
+            cases = discover_test_cases(cases_dir, filter_pattern=args.filter)
+        results, wall_ms = _run_suite(
+            cases,
+            worker_bin,
+            project_root,
+            args,
+            update=(args.update and idx == 0),
+        )
+        reporter.report_all(results, wall_ms, mode=mode_name)
+        mode_runs.append((mode_name, results, wall_ms))
+
+    if len(mode_runs) > 1:
+        print()
+        reporter.print_combined_summary(mode_runs)
 
     if args.save:
-        save_json_report(Path(args.save), results, wall_ms)
+        if len(mode_runs) == 1:
+            m, results, wall_ms = mode_runs[0]
+            save_json_report(Path(args.save), results, wall_ms, mode=m)
+        else:
+            save_multi_mode_json_report(Path(args.save), mode_runs)
 
-    has_failures = any(r.status not in ("PASS", "UPDATED") for r in results)
+    has_failures = any(
+        r.status not in ("PASS", "UPDATED")
+        for _, results, _ in mode_runs
+        for r in results
+    )
     return 1 if has_failures else 0
 
 

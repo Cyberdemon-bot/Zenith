@@ -61,29 +61,17 @@ def _find_xmake() -> str:
     raise RuntimeError("Could not find 'xmake' in PATH or standard install locations")
 
 
-def resolve_worker_binary(
-    explicit_path: str | None = None,
-    build_first: bool = False,
-    project_root: Path | None = None,
-) -> Path:
-    if explicit_path:
-        path = Path(explicit_path)
-        if not path.is_file():
-            raise FileNotFoundError(f"TestWorker binary not found: {path}")
-        return path
+DEFAULT_MODES: tuple[str, ...] = ("debug", "release")
 
+
+def query_xmake_target(project_root: Path | None = None) -> tuple[str, Path]:
     xmake = _find_xmake()
     cwd = str(project_root) if project_root else None
-
-    if build_first:
-        proc = subprocess.run([xmake, "build", "TestWorker"], cwd=cwd)
-        if proc.returncode != 0:
-            raise RuntimeError(f"xmake build TestWorker failed (exit {proc.returncode})")
-
     lua = (
         "import('core.project.config'); "
         "import('core.project.project'); "
         "config.load(); "
+        "print(config.mode()); "
         "print(project.target('TestWorker'):targetfile())"
     )
     res = subprocess.run(
@@ -97,17 +85,128 @@ def resolve_worker_binary(
         raise RuntimeError(f"Failed to query TestWorker path from xmake:\n{res.stderr.strip()}")
 
     lines = [line.strip() for line in res.stdout.splitlines() if line.strip()]
-    if not lines:
-        raise RuntimeError("xmake returned empty targetfile for TestWorker")
+    if len(lines) < 2:
+        raise RuntimeError(f"Unexpected output from xmake query: {res.stdout!r}")
 
+    current_mode = lines[-2]
     target_path = Path(lines[-1])
     if not target_path.is_absolute() and project_root is not None:
         target_path = project_root / target_path
-    if not target_path.is_file():
+    return current_mode, target_path
+
+
+def _derive_mode_target(current_mode: str, current_path: Path, target_mode: str) -> Path:
+    if target_mode == current_mode:
+        return current_path
+    if current_path.parent.name == current_mode:
+        return current_path.parent.parent / target_mode / current_path.name
+    return current_path.parent / target_mode / current_path.name
+
+
+def build_worker_modes(
+    modes: list[str],
+    project_root: Path | None = None,
+    capture_output: bool = False,
+) -> dict[str, Path]:
+    xmake = _find_xmake()
+    cwd = str(project_root) if project_root else None
+    orig_mode, orig_path = query_xmake_target(project_root=project_root)
+
+    ordered: list[str] = []
+    for m in modes:
+        if m not in ordered:
+            ordered.append(m)
+    if orig_mode in ordered:
+        ordered.remove(orig_mode)
+        ordered.insert(0, orig_mode)
+
+    built: dict[str, Path] = {}
+    active_mode = orig_mode
+    try:
+        for m in ordered:
+            if m != active_mode:
+                cfg = subprocess.run(
+                    [xmake, "f", "-m", m],
+                    cwd=cwd,
+                    capture_output=capture_output,
+                    text=True,
+                    check=False,
+                )
+                if cfg.returncode != 0:
+                    detail = (cfg.stderr or cfg.stdout or "").strip() if capture_output else ""
+                    raise RuntimeError(
+                        f"xmake f -m {m} failed (exit {cfg.returncode})"
+                        + (f":\n{detail}" if detail else "")
+                    )
+                active_mode = m
+
+            proc = subprocess.run(
+                [xmake, "build", "TestWorker"],
+                cwd=cwd,
+                capture_output=capture_output,
+                text=True,
+                check=False,
+            )
+            if proc.returncode != 0:
+                detail = (proc.stderr or proc.stdout or "").strip() if capture_output else ""
+                raise RuntimeError(
+                    f"xmake build TestWorker ({m}) failed (exit {proc.returncode})"
+                    + (f":\n{detail}" if detail else "")
+                )
+
+            built_path = _derive_mode_target(orig_mode, orig_path, m)
+            if not built_path.is_file():
+                raise FileNotFoundError(
+                    f"Built TestWorker binary for mode '{m}' not found at '{built_path}'."
+                )
+            built[m] = built_path
+    finally:
+        if active_mode != orig_mode:
+            subprocess.run(
+                [xmake, "f", "-m", orig_mode],
+                cwd=cwd,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+
+    return built
+
+
+def resolve_worker_binaries(
+    explicit_path: str | None = None,
+    build_first: bool = False,
+    project_root: Path | None = None,
+) -> list[tuple[str, Path]]:
+    if explicit_path:
+        path = Path(explicit_path)
+        if not path.is_file():
+            raise FileNotFoundError(f"TestWorker binary not found: {path}")
+        return [("custom", path)]
+
+    requested = list(DEFAULT_MODES)
+
+    if build_first:
+        built = build_worker_modes(requested, project_root=project_root, capture_output=False)
+        return [(m, built[m]) for m in requested]
+
+    orig_mode, orig_path = query_xmake_target(project_root=project_root)
+    resolved: list[tuple[str, Path]] = []
+    missing: list[tuple[str, Path]] = []
+    for m in requested:
+        target_path = _derive_mode_target(orig_mode, orig_path, m)
+        if not target_path.is_file():
+            missing.append((m, target_path))
+        else:
+            resolved.append((m, target_path))
+
+    if missing:
+        missing_desc = "\n".join(f"  - {m}: {p}" for m, p in missing)
         raise FileNotFoundError(
-            f"TestWorker binary not found at '{target_path}'. Run 'xmake build TestWorker' or pass --build."
+            f"Missing TestWorker binary(ies):\n{missing_desc}\n"
+            "Pass --build to build debug and release TestWorker binaries."
         )
-    return target_path
+    return resolved
 
 
 _WIN_NTSTATUS: dict[int, str] = {

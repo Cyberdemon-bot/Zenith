@@ -51,6 +51,15 @@ target("TestWorker")
     set_kind("binary")
     set_languages("cxx20")
     add_deps("ZenithCore", "ZenithTools")
+
+    if is_mode("debug") then
+        set_symbols("debug")
+    end
+
+    if is_mode("release") then
+        set_optimize("fastest")
+    end
+
     set_rundir("$(projectdir)")
     add_files("test/worker/**.cpp")
     add_includedirs("src", "test/worker")

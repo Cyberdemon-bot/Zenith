@@ -115,7 +115,14 @@ class Reporter:
             return text
         return f"\033[{code}m{text}\033[0m"
 
-    def report_all(self, results: list[TestRunResult], wall_ms: float) -> None:
+    def print_mode_header(self, mode: str) -> None:
+        banner = f"=== [{mode.upper()}] ==="
+        if self._console is not None:
+            self._console.print(Text(banner, style="bold cyan"))
+        else:
+            print(self._c("1;36", banner))
+
+    def report_all(self, results: list[TestRunResult], wall_ms: float, mode: str | None = None) -> None:
         if self.verbose:
             self._print_verbose_table(results)
 
@@ -127,7 +134,7 @@ class Reporter:
         for r in problematic:
             self._print_problem(r)
 
-        self._print_summary(results, wall_ms)
+        self._print_summary(results, wall_ms, mode=mode)
 
     def _print_verbose_table(self, results: list[TestRunResult]) -> None:
         if self._console is not None:
@@ -254,7 +261,7 @@ class Reporter:
                     else:
                         print("    " + dl)
 
-    def _print_summary(self, results: list[TestRunResult], wall_ms: float) -> None:
+    def _print_summary(self, results: list[TestRunResult], wall_ms: float, mode: str | None = None) -> None:
         total = len(results)
         passed = sum(1 for r in results if r.status == "PASS")
         updated = sum(1 for r in results if r.status == "UPDATED")
@@ -284,7 +291,8 @@ class Reporter:
             if slowest
             else ""
         )
-        summary = " | ".join(p for p in [", ".join(parts), timing, slow_str] if p)
+        prefix = f"[{mode}] " if mode else ""
+        summary = prefix + " | ".join(p for p in [", ".join(parts), timing, slow_str] if p)
 
         all_ok = (failed + timeouts + crashes + errors) == 0
         if self._console is not None:
@@ -293,9 +301,31 @@ class Reporter:
         else:
             print(self._c("32" if all_ok else "31", summary))
 
+    def print_combined_summary(self, mode_runs: list[tuple[str, list[TestRunResult], float]]) -> None:
+        total_cases = sum(len(results) for _, results, _ in mode_runs)
+        total_passed = sum(
+            sum(1 for r in results if r.status in ("PASS", "UPDATED"))
+            for _, results, _ in mode_runs
+        )
+        total_wall = sum(wall_ms for _, _, wall_ms in mode_runs)
+        per_mode = ", ".join(
+            f"{m}: {sum(1 for r in results if r.status in ('PASS', 'UPDATED'))}/{len(results)}"
+            for m, results, _ in mode_runs
+        )
+        summary = f"All modes ({per_mode}): {total_passed}/{total_cases} passed (wall {format_wall_ms(total_wall, self.unit)})"
+        all_ok = total_passed == total_cases
+        if self._console is not None:
+            self._console.print(Text(summary, style="bold green" if all_ok else "bold red"))
+        else:
+            print(self._c("32" if all_ok else "31", summary))
 
-def save_json_report(path: Path, results: list[TestRunResult], wall_ms: float) -> None:
-    payload = {
+
+def _build_report_payload(
+    results: list[TestRunResult],
+    wall_ms: float,
+    mode: str | None = None,
+) -> dict[str, object]:
+    payload: dict[str, object] = {
         "total": len(results),
         "passed": sum(1 for r in results if r.status in ("PASS", "UPDATED")),
         "failed": sum(1 for r in results if r.status not in ("PASS", "UPDATED")),
@@ -313,6 +343,41 @@ def save_json_report(path: Path, results: list[TestRunResult], wall_ms: float) -
             }
             for r in results
         ],
+    }
+    if mode is not None:
+        payload["mode"] = mode
+    return payload
+
+
+def save_json_report(
+    path: Path,
+    results: list[TestRunResult],
+    wall_ms: float,
+    mode: str | None = None,
+) -> None:
+    payload = _build_report_payload(results, wall_ms, mode=mode)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8", newline="\n")
+
+
+def save_multi_mode_json_report(
+    path: Path,
+    mode_runs: list[tuple[str, list[TestRunResult], float]],
+) -> None:
+    total = sum(len(results) for _, results, _ in mode_runs)
+    passed = sum(
+        sum(1 for r in results if r.status in ("PASS", "UPDATED"))
+        for _, results, _ in mode_runs
+    )
+    payload = {
+        "total": total,
+        "passed": passed,
+        "failed": total - passed,
+        "wall_ms": round(sum(wall_ms for _, _, wall_ms in mode_runs), 3),
+        "modes": {
+            mode: _build_report_payload(results, wall_ms, mode=mode)
+            for mode, results, wall_ms in mode_runs
+        },
     }
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8", newline="\n")
