@@ -4,19 +4,28 @@ import difflib
 import json
 import os
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from .planner import Mismatch, TestRunResult
 from .testcase import EXPECTED_ERRORS_MARKER, render_errors
 
-try:
+if TYPE_CHECKING:
     from rich.console import Console
     from rich.panel import Panel
     from rich.table import Table
     from rich.text import Text
 
     _HAS_RICH = True
-except ImportError:
-    _HAS_RICH = False
+else:
+    try:
+        from rich.console import Console
+        from rich.panel import Panel
+        from rich.table import Table
+        from rich.text import Text
+
+        _HAS_RICH = True
+    except ImportError:
+        _HAS_RICH = False
 
 
 TIME_UNITS: tuple[str, ...] = ("auto", "us", "ms")
@@ -99,7 +108,7 @@ class Reporter:
         self.verbose = verbose
         self.dump = dump
         self.unit = unit
-        self._console = Console(no_color=not use_color, highlight=False) if _HAS_RICH else None
+        self._console: Console | None = Console(no_color=not use_color, highlight=False) if _HAS_RICH else None
 
     def _c(self, code: str, text: str) -> str:
         if not self.use_color:
@@ -208,7 +217,8 @@ class Reporter:
                     diff_text = Text()
                     append_diff_rich(diff_text, m.expected, m.actual, m.section, context=2)
                     if diff_text.plain:
-                        lines.append(diff_text.rstrip())
+                        diff_text.rstrip()
+                        lines.append(diff_text)
 
             body = Text("\n").join(lines)
             border = "yellow" if r.status == "TIMEOUT" else "red"

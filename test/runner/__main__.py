@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import io
 import sys
 import threading
 import time
@@ -14,7 +15,7 @@ if _pkg_parent not in sys.path:
 
 from test.runner.planner import TestRunResult, run_test_case
 from test.runner.reporter import TIME_UNITS, Reporter, save_json_report
-from test.runner.testcase import discover_test_cases
+from test.runner.testcase import TestCase, discover_test_cases
 from test.runner.worker import WorkerClient, resolve_worker_binary
 
 
@@ -107,7 +108,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
-        if hasattr(stream, "reconfigure"):
+        if isinstance(stream, io.TextIOWrapper):
             try:
                 stream.reconfigure(encoding="utf-8", errors="replace")
             except Exception:
@@ -133,7 +134,8 @@ def main(argv: list[str] | None = None) -> int:
         try:
             from test.runner.tui import run_tui
         except ModuleNotFoundError as exc:
-            if exc.name not in ("textual", "rich"):
+            top_pkg = (exc.name or "").split(".", 1)[0]
+            if top_pkg not in ("textual", "rich"):
                 raise
             print(f"TUI unavailable ({exc}); falling back to CLI mode.", file=sys.stderr)
         else:
@@ -189,7 +191,7 @@ def main(argv: list[str] | None = None) -> int:
                     workers.append(w)
             return w
 
-        def _run_one(tc):
+        def _run_one(tc: TestCase) -> TestRunResult | None:
             if args.fail_fast and stop_event.is_set():
                 return None
             res = run_test_case(

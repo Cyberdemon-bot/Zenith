@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass, field
+from typing import Any
 
 from .testcase import (
     EXPECTED_AST_MARKER,
@@ -158,7 +159,7 @@ def run_test_case(
     actual_errors: list[ErrorInfo] = []
     update_markers: set[str] = set()
 
-    def send_cmd(cmd: str, payload: bytes = b"") -> dict:
+    def send_cmd(cmd: str, payload: bytes = b"") -> dict[str, Any]:
         res.last_cmd = cmd
         return worker.send(cmd, payload=payload, timeout_ms=timeout_ms)
 
@@ -169,21 +170,21 @@ def run_test_case(
         reply = worker.ensure_session(timeout_ms=timeout_ms)
         if not reply.get("ok"):
             res.status = "ERROR"
-            res.fatal_error = reply.get("fatal", "BEGIN failed")
+            res.fatal_error = str(reply.get("fatal", "BEGIN failed"))
             return res
 
         payload = tc.input_source.encode("utf-8")
         reply = send_cmd(f"LOAD {tc.kind} {len(payload)}", payload=payload)
         if not reply.get("ok"):
             res.status = "ERROR"
-            res.fatal_error = reply.get("fatal", "LOAD failed")
+            res.fatal_error = str(reply.get("fatal", "LOAD failed"))
             return res
 
         for stage in stages:
             reply = send_cmd(f"STAGE {stage}")
             if not reply.get("ok"):
                 res.status = "ERROR"
-                res.fatal_error = reply.get("fatal", f"STAGE {stage} failed")
+                res.fatal_error = str(reply.get("fatal", f"STAGE {stage} failed"))
                 break
 
             res.timings_us.append((_STAGE_DISPLAY_NAMES.get(stage, stage), int(reply.get("us", 0))))
@@ -199,7 +200,7 @@ def run_test_case(
                 insp = send_cmd("INSPECT ast")
                 if not insp.get("ok"):
                     res.status = "ERROR"
-                    res.fatal_error = insp.get("fatal", "INSPECT ast failed")
+                    res.fatal_error = str(insp.get("fatal", "INSPECT ast failed"))
                     break
                 res.outputs[EXPECTED_AST_MARKER] = str(insp.get("data", ""))
                 res.timings_us.append(("Dump", int(insp.get("us", 0))))
@@ -213,7 +214,7 @@ def run_test_case(
                 insp = send_cmd("INSPECT types")
                 if not insp.get("ok"):
                     res.status = "ERROR"
-                    res.fatal_error = insp.get("fatal", "INSPECT types failed")
+                    res.fatal_error = str(insp.get("fatal", "INSPECT types failed"))
                     break
                 res.outputs[EXPECTED_TYPES_MARKER] = str(insp.get("data", ""))
                 res.timings_us.append(("Dump", int(insp.get("us", 0))))
@@ -229,7 +230,7 @@ def run_test_case(
                 insp = send_cmd("INSPECT disasm")
                 if not insp.get("ok"):
                     res.status = "ERROR"
-                    res.fatal_error = insp.get("fatal", "INSPECT disasm failed")
+                    res.fatal_error = str(insp.get("fatal", "INSPECT disasm failed"))
                     break
                 res.outputs[EXPECTED_DISASM_MARKER] = str(insp.get("data", ""))
                 res.timings_us.append(("Disasm", int(insp.get("us", 0))))
@@ -240,7 +241,7 @@ def run_test_case(
                 insp = send_cmd("INSPECT vm")
                 if not insp.get("ok"):
                     res.status = "ERROR"
-                    res.fatal_error = insp.get("fatal", "INSPECT vm failed")
+                    res.fatal_error = str(insp.get("fatal", "INSPECT vm failed"))
                     break
                 res.outputs[EXPECTED_VM_MARKER] = format_vm_result(
                     bool(insp.get("trapped", False)),

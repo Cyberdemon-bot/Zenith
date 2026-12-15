@@ -4,9 +4,10 @@ import subprocess
 import threading
 import time
 from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from rich.syntax import Syntax
 from rich.text import Text
@@ -18,9 +19,9 @@ from textual.timer import Timer
 from textual.widgets import Footer, Header, Input, Static, TabbedContent, TabPane, Tree
 from textual.widgets.tree import TreeNode
 
-from test.runner.planner import TestRunResult, run_test_case
-from test.runner.reporter import TIME_UNITS, append_diff_rich, format_duration, format_wall_ms
-from test.runner.testcase import (
+from .planner import TestRunResult, run_test_case
+from .reporter import TIME_UNITS, append_diff_rich, format_duration, format_wall_ms
+from .testcase import (
     EXPECTED_AST_MARKER,
     EXPECTED_DISASM_MARKER,
     EXPECTED_TYPES_MARKER,
@@ -30,7 +31,7 @@ from test.runner.testcase import (
     load_test_case,
     render_errors,
 )
-from test.runner.worker import WorkerClient, _find_xmake, resolve_worker_binary
+from .worker import WorkerClient, _find_xmake, resolve_worker_binary
 
 
 _STATUS_ICON: dict[str, tuple[str, str]] = {
@@ -304,7 +305,7 @@ def _render_summary(
 class PaneSplitter(Static):
     """Draggable vertical divider between the explorer and detail panes."""
 
-    def __init__(self, *args, **kwargs) -> None:
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__("", *args, **kwargs)
         self._dragging = False
         self._last_drag_ts = 0.0
@@ -448,7 +449,7 @@ class ZenithTestExplorer(App[int]):
             with Vertical(id="left-pane"):
                 yield Input(placeholder="/ Filter tests...", id="filter-input")
                 yield Static("Selected: (none)", id="selected-bar")
-                yield Tree("Tests", id="test-tree")
+                yield Tree[str | None]("Tests", id="test-tree")
             yield PaneSplitter(id="splitter")
             with Vertical(id="right-pane"):
                 with TabbedContent(id="detail-tabs"):
@@ -661,7 +662,9 @@ class ZenithTestExplorer(App[int]):
 
     def _make_group_label(self, grp: str, items: list[TestCase]) -> tuple[Text, bool]:
         grp_pass = sum(
-            1 for tc in items if self.results.get(tc.name) and self.results[tc.name].status in ("PASS", "UPDATED")
+            1
+            for tc in items
+            if (r := self.results.get(tc.name)) is not None and r.status in ("PASS", "UPDATED")
         )
         grp_has_fail = grp_pass < len(items)
         grp_label = Text()
@@ -843,7 +846,7 @@ class ZenithTestExplorer(App[int]):
             grp = _group_name(name)
             grp_node = self._group_nodes.get(grp)
             if grp_node is not None:
-                items = [tc for tc in self.cases if _group_name(tc.name) == grp and tc.name in self._leaf_nodes]
+                items = [c for c in self.cases if _group_name(c.name) == grp and c.name in self._leaf_nodes]
                 grp_label, _ = self._make_group_label(grp, items)
                 grp_node.set_label(grp_label)
         else:

@@ -301,13 +301,20 @@ class WorkerClient:
 
         text = raw_line.decode("utf-8", errors="replace").strip()
         try:
-            return json.loads(text)
+            data = json.loads(text)
         except json.JSONDecodeError as exc:
             rc, stderr_text = self._kill_process()
             detail = f"Malformed JSON from worker: {text!r} ({exc})"
             if stderr_text:
                 detail = f"{detail}\n{stderr_text}"
             raise WorkerCrashError(command_line, rc, _describe_returncode(rc), detail)
+        if not isinstance(data, dict):
+            rc, stderr_text = self._kill_process()
+            detail = f"Expected JSON object from worker, got {type(data).__name__}: {text!r}"
+            if stderr_text:
+                detail = f"{detail}\n{stderr_text}"
+            raise WorkerCrashError(command_line, rc, _describe_returncode(rc), detail)
+        return data
 
     def close(self) -> None:
         proc = self._proc
