@@ -9,10 +9,10 @@ LoadImm   R1, 1
 Sub.I32   R180, R0, R1
 Call      R180, Proto#0
 Add.I32   R0, R0, R180
-Return    R0, 1
+Ret       R0
 
 base_case:
-Return    R0, 1
+Ret       R0
 
 ; Proto #1: Main entry
 .proto

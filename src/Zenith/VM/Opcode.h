@@ -18,7 +18,7 @@ namespace Zenith {
         DivS, DivU, RemS, RemU, Neg,
         Eq, Ne, Lt, Le, LNot, Cast,
         Jmp, Jz, Jnz,  
-        Call, Return,
+        Call, Ret, RetN,
         Halt, Count
     };
 
@@ -102,7 +102,8 @@ namespace Zenith {
         { Opcode::Jnz,       Format::iAsBx, Type::None },
 
         { Opcode::Call,      Format::iABx,  Type::None },
-        { Opcode::Return,    Format::iABC,  Type::None },
+        { Opcode::Ret,       Format::iABC,  Type::None },
+        { Opcode::RetN,      Format::iABC,  Type::None },
         { Opcode::Halt,      Format::iNone, Type::None },
     }};
 

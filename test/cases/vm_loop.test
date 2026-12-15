@@ -16,7 +16,7 @@ Add.I32   R1, R1, R3
 Jmp       loop
 
 done:
-Return    R0, 1
+Ret       R0
 
 // === EXPECTED VM ===
 R0 = 55 (I32)

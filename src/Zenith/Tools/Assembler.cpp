@@ -112,7 +112,8 @@ namespace {
         if (name == "Jz")        return Opcode::Jz;
         if (name == "Jnz")       return Opcode::Jnz;
         if (name == "Call")      return Opcode::Call;
-        if (name == "Return")    return Opcode::Return;
+        if (name == "Ret")       return Opcode::Ret;
+        if (name == "RetN")      return Opcode::RetN;
         if (name == "Halt")      return Opcode::Halt;
         return std::nullopt;
     }
@@ -335,28 +336,55 @@ bool Assembler::Assemble(ProtoBuilder& builder, std::string_view source, std::st
         case Format::iABC:
         {
             uint8_t a = 0, b = 0, c = 0;
-            if (op == Opcode::Return)
+            if (op == Opcode::Ret)
             {
-                if (tokens.size() > 1 && !ParseRegister(tokens[1], a))
+                if (tokens.size() > 2)
+                {
+                    if (outError) *outError = "Line " + std::to_string(lineNo)
+                                              + ": Ret takes at most 1 register operand (use RetN for multi-register returns)";
+                    return false;
+                }
+                if (tokens.size() == 2 && !ParseRegister(tokens[1], a))
                 {
                     if (outError) *outError = "Line " + std::to_string(lineNo)
                                               + ": Invalid register '" + std::string(tokens[1]) + "'";
                     return false;
                 }
-                if (tokens.size() > 2)
-                {
-                    int flag = 0;
-                    auto [ptr, ec] = std::from_chars(tokens[2].data(),
-                                                    tokens[2].data() + tokens[2].size(), flag);
-                    if (ec != std::errc() || ptr != tokens[2].data() + tokens[2].size() || flag < 0 || flag > 255)
-                    {
-                        if (outError) *outError = "Line " + std::to_string(lineNo)
-                                                  + ": Invalid return count '" + std::string(tokens[2]) + "'";
-                        return false;
-                    }
-                    b = static_cast<uint8_t>(flag);
-                }
                 highestReg = std::max(highestReg, a);
+            }
+            else if (op == Opcode::RetN)
+            {
+                if (tokens.size() < 3)
+                {
+                    if (outError) *outError = "Line " + std::to_string(lineNo)
+                                              + ": RetN requires base register and slot count";
+                    return false;
+                }
+                if (!ParseRegister(tokens[1], a))
+                {
+                    if (outError) *outError = "Line " + std::to_string(lineNo)
+                                              + ": Invalid register '" + std::string(tokens[1]) + "'";
+                    return false;
+                }
+                int count = 0;
+                auto [ptr, ec] = std::from_chars(tokens[2].data(),
+                                                tokens[2].data() + tokens[2].size(), count);
+                if (ec != std::errc() || ptr != tokens[2].data() + tokens[2].size() || count < 0 || count > 255)
+                {
+                    if (outError) *outError = "Line " + std::to_string(lineNo)
+                                              + ": Invalid return count '" + std::string(tokens[2]) + "'";
+                    return false;
+                }
+                if (static_cast<uint16_t>(a) + count > 256)
+                {
+                    if (outError) *outError = "Line " + std::to_string(lineNo)
+                                              + ": RetN register range exceeds limit";
+                    return false;
+                }
+                b = static_cast<uint8_t>(count);
+                highestReg = (b > 0)
+                    ? std::max<uint8_t>(highestReg, static_cast<uint8_t>(a + b - 1))
+                    : std::max(highestReg, a);
             }
             else if (op == Opcode::MovN)
             {

@@ -12,11 +12,11 @@ LoadImm   R1, 1
 Sub.I32   R2, R0, R1
 Call      R2, Proto#0
 Mul.I32   R0, R0, R2
-Return    R0, 1
+Ret       R0
 
 base_case:
 LoadImm   R0, 1
-Return    R0, 1
+Ret       R0
 
 ; Proto #1: Main entry
 .proto

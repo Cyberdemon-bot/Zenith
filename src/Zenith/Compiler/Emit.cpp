@@ -134,7 +134,7 @@ namespace Zenith {
         if (func.ret_type == CTType::Unit())
             m_Builder.CommitInstruction(
                 Instruction::Make<Format::iABC>(
-                    Opcode::Return, uint8_t(0), uint8_t(0), uint8_t(0)));
+                    Opcode::Ret, uint8_t(0), uint8_t(0), uint8_t(0)));
 
         PopScope();
         ZN_CORE_ASSERT(m_Context.depth == 0 && m_Context.scope_tops.empty() && m_Scopes.empty(),
@@ -266,16 +266,21 @@ namespace Zenith {
                     }
                     m_Builder.CommitInstruction(
                         Instruction::Make<Format::iABC>(
-                            Opcode::Return, uint8_t(0), uint8_t(0), uint8_t(0)));
+                            Opcode::Ret, uint8_t(0), uint8_t(0), uint8_t(0)));
                 }
                 else
                 {
                     TempGuard guard(m_Context.reg_top);
                     uint8_t ret_reg = CompileOperand(n.data.child);
                     if (m_Func.failed) return;
-                    m_Builder.CommitInstruction(
-                        Instruction::Make<Format::iABC>(
-                            Opcode::Return, ret_reg, static_cast<uint8_t>(ret_slots), uint8_t(0)));
+                    if (ret_slots == 1)
+                        m_Builder.CommitInstruction(
+                            Instruction::Make<Format::iABC>(
+                                Opcode::Ret, ret_reg, uint8_t(0), uint8_t(0)));
+                    else
+                        m_Builder.CommitInstruction(
+                            Instruction::Make<Format::iABC>(
+                                Opcode::RetN, ret_reg, static_cast<uint8_t>(ret_slots), uint8_t(0)));
                 }
                 break;
             }

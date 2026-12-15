@@ -74,12 +74,14 @@ namespace Zenith {
         Ref<const Module> m_Module;
         RuntimeError m_Error;
         uint32_t m_FrameCount = 0;
+        std::array<const Value*, MAX_CALL_FRAMES> m_FrameConsts{};
         std::array<CallFrame, MAX_CALL_FRAMES> m_Frames{};
 
         CallFrame& CurrentFrame() noexcept { return m_Frames[m_FrameCount - 1]; }
         const CallFrame& CurrentFrame() const noexcept { return m_Frames[m_FrameCount - 1]; }
 
         Value* CurrentRegs() noexcept { return m_Stack.data() + m_Frames[m_FrameCount - 1].StackOffset; }
+        const Value* CurrentConsts() const noexcept { return m_FrameConsts[m_FrameCount - 1]; }
         bool GrowStack(size_t needed) noexcept;
 
         void PopFrame() noexcept { --m_FrameCount; }

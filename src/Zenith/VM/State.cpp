@@ -35,6 +35,7 @@ namespace Zenith {
             ZN_CORE_ASSERT(ok, "Entry proto exceeds MAX_STACK_SIZE");
         }
 
+        m_FrameConsts[0] = m_Module->GetConsts(entryProtoId).data();
         m_Frames[m_FrameCount++] = CallFrame
         {
             .IP = m_Module->GetCode(entryProtoId).data(),

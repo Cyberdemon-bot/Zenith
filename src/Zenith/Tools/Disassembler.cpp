@@ -42,7 +42,8 @@ namespace {
             case Opcode::Jz:        return "Jz";
             case Opcode::Jnz:       return "Jnz";
             case Opcode::Call:      return "Call";
-            case Opcode::Return:    return "Return";
+            case Opcode::Ret:       return "Ret";
+            case Opcode::RetN:      return "RetN";
             case Opcode::Halt:      return "Halt";
             default:                return "Unknown";
         }
@@ -190,7 +191,9 @@ void Disassembler::DumpInstruction(const Module& module, uint16_t proto_id,
         else if (info.op == Opcode::MovN)
             os << "R" << static_cast<int>(a) << ", R" << static_cast<int>(b)
                << ", " << static_cast<int>(c);
-        else if (info.op == Opcode::Return)
+        else if (info.op == Opcode::Ret)
+            os << "R" << static_cast<int>(a);
+        else if (info.op == Opcode::RetN)
             os << "R" << static_cast<int>(a) << ", " << static_cast<int>(b);
         else if (info.op == Opcode::Cast)
             os << "R" << static_cast<int>(a) << ", R" << static_cast<int>(b)

@@ -69,6 +69,20 @@
 	#define ZN_COLD
 #endif
 
+#if defined(__clang__)
+	#define ZN_HAS_NOVEC 1
+	#define ZN_NOVEC _Pragma("clang loop vectorize(disable)")
+#elif defined(__GNUC__) && (__GNUC__ >= 14)
+	#define ZN_HAS_NOVEC 1
+	#define ZN_NOVEC _Pragma("GCC novector")
+#elif defined(_MSC_VER)
+	#define ZN_HAS_NOVEC 1
+	#define ZN_NOVEC __pragma(loop(no_vector))
+#else
+	#define ZN_HAS_NOVEC 0
+	#define ZN_NOVEC
+#endif
+
 namespace Zenith {
 
 	#if ZN_HAS_MUSTTAIL

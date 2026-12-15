@@ -19,7 +19,7 @@
     auto [__VA_ARGS__] = inst.Extract<Format::fmt, ZN_NARGS(__VA_ARGS__)>();
 
 #if ZN_HAS_MUSTTAIL
-#define ZN_NEXT() ZN_MUSTTAIL return STEP_TABLE[ip->Slot()](state, ip, regs, consts)
+#define ZN_NEXT() ZN_MUSTTAIL return table->entries[ip->Slot()](state, ip, regs, consts, table)
 #define ZN_HALT() return
 #else
 #define ZN_NEXT() return ip
@@ -133,7 +133,7 @@ namespace Zenith
     }
 
     inline RuntimeErrorCode Executor::PushFrame(State* state, uint8_t reg_offset, uint16_t proto_id,
-                                                uint8_t max_regs, const Instruction* ip) noexcept
+                                                uint8_t max_regs, const Instruction* ip, const Value* consts) noexcept
     {
         if (state->m_FrameCount >= MAX_CALL_FRAMES) [[unlikely]]
             return RuntimeErrorCode::CallStackOverflow;
@@ -143,16 +143,20 @@ namespace Zenith
         if (!EnsureStack(state, needed)) [[unlikely]]
             return RuntimeErrorCode::RegisterStackOverflow;
 
-        state->m_Frames[state->m_FrameCount++] = CallFrame{
+        uint32_t count = state->m_FrameCount;
+        state->m_FrameConsts[count] = consts;
+        state->m_Frames[count] = CallFrame{
             .IP = ip,
             .StackOffset = new_offset,
             .ProtoId = proto_id,
         };
+        state->m_FrameCount = count + 1;
         return RuntimeErrorCode::None;
     }
 
     inline bool Executor::TryPushFrame(State* state, uint8_t reg_offset,
-                                       uint16_t proto_id, uint8_t max_regs, const Instruction* ip) noexcept
+                                       uint16_t proto_id, uint8_t max_regs, const Instruction* ip,
+                                       const Value* consts) noexcept
     {
         uint32_t count = state->m_FrameCount;
         if (count >= MAX_CALL_FRAMES) [[unlikely]]
@@ -163,6 +167,7 @@ namespace Zenith
         if (needed > state->m_Stack.size()) [[unlikely]]
             return false;
 
+        state->m_FrameConsts[count] = consts;
         state->m_Frames[count] = CallFrame{
             .IP = ip,
             .StackOffset = new_offset,
@@ -173,7 +178,7 @@ namespace Zenith
     }
 
     ZN_NOINLINE ZN_COLD StepRet Executor::StepCallSlow(State* state, const Instruction* ip, Value* regs,
-                                                       const Value* consts)
+                                                       const Value* consts, const DispatchTable* table)
     {
         const Instruction inst = *ip++;
         auto [a, Bx] = inst.Extract<Format::iABx, 2>();
@@ -182,8 +187,9 @@ namespace Zenith
         const Module& module = state->GetModule();
         const Proto& proto = module.GetProto(Bx);
         const Instruction* new_ip = module.GetCode(Bx).data();
+        const Value* new_consts = module.GetConsts(Bx).data();
 
-        if (auto err = PushFrame(state, a, Bx, proto.MaxRegs, new_ip); err != RuntimeErrorCode::None)
+        if (auto err = PushFrame(state, a, Bx, proto.MaxRegs, new_ip, new_consts); err != RuntimeErrorCode::None)
             [[unlikely]]
         {
             state->Trap(err, call_ip);
@@ -191,12 +197,13 @@ namespace Zenith
         }
         ip = new_ip;
         regs = state->CurrentRegs();
-        consts = module.GetConsts(Bx).data();
+        consts = new_consts;
         ZN_NEXT();
     }
 
     template <uint32_t Slot>
-    StepRet Executor::Step(State* state, const Instruction* ip, Value* regs, const Value* consts)
+    StepRet Executor::Step(State* state, const Instruction* ip, Value* regs, const Value* consts,
+                           [[maybe_unused]] const DispatchTable* table)
     {
         constexpr SlotInfo info = SLOT_INFO[Slot];
         constexpr Opcode op = info.op;
@@ -230,8 +237,11 @@ namespace Zenith
                 for (uint8_t i = 0; i < c; ++i)
                     regs[a + i] = regs[b + i];
             else if (a > b)
+            {
+                ZN_NOVEC
                 for (uint8_t i = c; i > 0; --i)
                     regs[a + i - 1] = regs[b + i - 1];
+            }
         }
         else if constexpr (op == Opcode::Add)
         {
@@ -380,34 +390,51 @@ namespace Zenith
             // Register window overlap: callee R0 aliases caller R[a].
             const Instruction* new_ip = module.GetCode(Bx).data();
             const Value* new_consts = module.GetConsts(Bx).data();
-            if (!TryPushFrame(state, a, Bx, proto.MaxRegs, new_ip)) [[unlikely]]
-            { ZN_MUSTTAIL return StepCallSlow(state, call_ip, regs, consts); }
+            if (!TryPushFrame(state, a, Bx, proto.MaxRegs, new_ip, new_consts)) [[unlikely]]
+            { ZN_MUSTTAIL return StepCallSlow(state, call_ip, regs, consts, table); }
             ip = new_ip;
             regs = state->CurrentRegs();
             consts = new_consts;
         }
-        else if constexpr (op == Opcode::Return)
+        else if constexpr (op == Opcode::Ret)
         {
-            ZN_EXTRACT(iABC, a, b);
-            ZN_CORE_ASSERT(static_cast<uint16_t>(a) + b <= 256, "Return register range out of bounds");
-            // Copy return values to callee R[0..b-1], which aliases caller
-            // R[call_a..call_a+b-1].
-            if (b != 0 && a != 0)
-                for (uint8_t i = 0; i < b; ++i)
-                    regs[i] = regs[a + i];
-            if (state->GetFrameDepth() == 1)
+            ZN_EXTRACT(iABC, a);
+            if (a != 0)
+                regs[0] = regs[a];
+            if (state->GetFrameDepth() == 1) [[unlikely]]
             {
                 state->CurrentFrame().IP = ip;
                 ZN_HALT();
             }
 
-            state->CurrentFrame().IP = ip;
             state->PopFrame();
 
             const CallFrame& caller = state->CurrentFrame();
             ip = caller.IP;
             regs = state->CurrentRegs();
-            consts = state->GetModule().GetConsts(caller.ProtoId).data();
+            consts = state->CurrentConsts();
+        }
+        else if constexpr (op == Opcode::RetN)
+        {
+            ZN_EXTRACT(iABC, a, b);
+            ZN_CORE_ASSERT(static_cast<uint16_t>(a) + b <= 256, "RetN register range out of bounds");
+            // Copy return values to callee R[0..b-1], which aliases caller
+            // R[call_a..call_a+b-1].
+            if (b != 0 && a != 0)
+                for (uint8_t i = 0; i < b; ++i)
+                    regs[i] = regs[a + i];
+            if (state->GetFrameDepth() == 1) [[unlikely]]
+            {
+                state->CurrentFrame().IP = ip;
+                ZN_HALT();
+            }
+
+            state->PopFrame();
+
+            const CallFrame& caller = state->CurrentFrame();
+            ip = caller.IP;
+            regs = state->CurrentRegs();
+            consts = state->CurrentConsts();
         }
         else if constexpr (op == Opcode::Halt)
         {
@@ -419,32 +446,32 @@ namespace Zenith
         ZN_NEXT();
     }
 
-    const std::array<Executor::StepFn, DISPATCH_SIZE> Executor::STEP_TABLE =
+    const Executor::DispatchTable Executor::STEP_TABLE =
         []<std::size_t... Is>(std::index_sequence<Is...>)
     {
-        return std::array<Executor::StepFn, DISPATCH_SIZE>{&Executor::Step<Is>...};
+        return Executor::DispatchTable{{&Executor::Step<Is>...}};
     }(std::make_index_sequence<DISPATCH_SIZE>{});
 
     bool Executor::Execute(State& state) noexcept
     {
         ZN_CORE_ASSERT(!state.IsFramesEmpty(), "Execute() called without active frame");
         CallFrame& frame = state.CurrentFrame();
-        const Module& module = state.GetModule();
+        [[maybe_unused]] const Module& module = state.GetModule();
         ZN_CORE_ASSERT(module.GetProto(frame.ProtoId).CodeCount > 0, "Entry proto has empty code");
 
         const Instruction* ip = frame.IP;
         ZN_CORE_ASSERT(ip != nullptr, "Null instruction pointer");
         Value* regs = state.CurrentRegs();
-        const Value* consts = module.GetConsts(frame.ProtoId).data();
+        const Value* consts = state.CurrentConsts();
 
 #if ZN_HAS_MUSTTAIL
-        STEP_TABLE[ip->Slot()](&state, ip, regs, consts);
+        STEP_TABLE.entries[ip->Slot()](&state, ip, regs, consts, &STEP_TABLE);
 #else
         while (ip != nullptr)
         {
-            const CallFrame& cur = state.CurrentFrame();
             ip =
-                STEP_TABLE[ip->Slot()](&state, ip, state.CurrentRegs(), module.GetConsts(cur.ProtoId).data());
+                STEP_TABLE.entries[ip->Slot()](&state, ip, state.CurrentRegs(),
+                                               state.CurrentConsts(), &STEP_TABLE);
         }
 #endif
         return !state.HasError();
