@@ -158,6 +158,11 @@ def run_test_case(
 
     actual_errors: list[ErrorInfo] = []
     update_markers: set[str] = set()
+    default_update = update and not has_any_expectation
+    want_ast_update = tc.has_ast or (default_update and tc.kind == "source")
+    want_types_update = tc.has_types
+    want_disasm_update = tc.has_disasm
+    want_vm_update = tc.has_vm or (default_update and tc.kind == "asm")
 
     def send_cmd(cmd: str, payload: bytes = b"") -> dict[str, Any]:
         res.last_cmd = cmd
@@ -193,9 +198,6 @@ def run_test_case(
                 for e in reply.get("errors", [])
             ]
 
-            want_ast_update = tc.has_ast or (
-                update and not tc.has_types and not tc.has_disasm and not tc.has_vm
-            )
             if stage == "Parse" and (want_ast_update or dump):
                 insp = send_cmd("INSPECT ast")
                 if not insp.get("ok"):
@@ -207,9 +209,6 @@ def run_test_case(
                 if want_ast_update:
                     update_markers.add(EXPECTED_AST_MARKER)
 
-            want_types_update = tc.has_types or (
-                update and not tc.has_disasm and not tc.has_vm
-            )
             if stage == "TypeCheck" and (want_types_update or dump):
                 insp = send_cmd("INSPECT types")
                 if not insp.get("ok"):
@@ -225,7 +224,6 @@ def run_test_case(
                 actual_errors = stage_errors
                 break
 
-            want_disasm_update = tc.has_disasm or (update and not tc.has_vm)
             if stage in ("CodeGen", "Assemble") and (want_disasm_update or dump):
                 insp = send_cmd("INSPECT disasm")
                 if not insp.get("ok"):
@@ -249,7 +247,8 @@ def run_test_case(
                     [int(x) for x in insp.get("regs", [])],
                     tc.expected_vm,
                 )
-                update_markers.add(EXPECTED_VM_MARKER)
+                if want_vm_update:
+                    update_markers.add(EXPECTED_VM_MARKER)
 
     except WorkerTimeoutError as exc:
         res.status = "TIMEOUT"
@@ -270,10 +269,14 @@ def run_test_case(
 
     if update:
         outputs_to_write = {k: v for k, v in res.outputs.items() if k in update_markers}
+        if not outputs_to_write and not actual_errors:
+            res.status = "ERROR"
+            res.fatal_error = "Cannot update test: no expected outputs or errors were produced"
+            return res
         new_content = build_updated_content(tc, outputs_to_write, actual_errors)
         old_content = normalize_newlines(tc.path.read_text(encoding="utf-8"))
         if new_content != old_content:
-            tc.path.write_text(new_content, encoding="utf-8", newline="\n")
+            tc.path.write_bytes(new_content.encode("utf-8"))
             res.status = "UPDATED"
         else:
             res.status = "PASS"

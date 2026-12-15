@@ -8,7 +8,6 @@ from pathlib import Path
 
 INPUT_SOURCE_MARKER = "// === INPUT: SOURCE ==="
 INPUT_ASM_MARKER = "// === INPUT: ASM ==="
-INPUT_BYTECODE_MARKER = "// === INPUT: BYTECODE ==="
 
 EXPECTED_ERRORS_MARKER = "// === EXPECTED ERRORS ==="
 EXPECTED_AST_MARKER = "// === EXPECTED AST ==="
@@ -97,7 +96,7 @@ def parse_error_line(line: str) -> ErrorInfo | None:
 
 
 _INPUT_HEADER_RE = re.compile(
-    r"^(?:[ \t]*\n)*(// === INPUT: (?:SOURCE|ASM|BYTECODE) ===)[ \t]*\n?",
+    r"^(?:[ \t]*\n)*(// === INPUT: (?:SOURCE|ASM) ===)[ \t]*\n?",
 )
 _EXPECTED_MARKER_RE = re.compile(
     r"^(" + "|".join(re.escape(m) for m in _ALL_EXPECTED_MARKERS) + r")[ \t]*$",
@@ -118,7 +117,7 @@ def load_test_case(path: Path, root: Path) -> TestCase:
     header_match = _INPUT_HEADER_RE.match(content)
     if header_match:
         header_tag = header_match.group(1)
-        tc.kind = "asm" if header_tag in (INPUT_ASM_MARKER, INPUT_BYTECODE_MARKER) else "source"
+        tc.kind = "asm" if header_tag == INPUT_ASM_MARKER else "source"
         source_offset = header_match.end()
     else:
         tc.kind = "source"
@@ -154,6 +153,9 @@ def load_test_case(path: Path, root: Path) -> TestCase:
         elif tag == EXPECTED_VM_MARKER:
             tc.has_vm = True
             tc.expected_vm = body.strip()
+            _, vm_err = parse_vm_expectations_strict(tc.expected_vm)
+            if vm_err and not tc.load_error:
+                tc.load_error = vm_err
         elif tag == EXPECTED_DISASM_MARKER:
             tc.has_disasm = True
             tc.expected_disasm = body.strip()
@@ -196,33 +198,60 @@ def discover_test_cases(root_dir: Path, filter_pattern: str | None = None) -> li
     return cases
 
 
-def parse_vm_expectations(expected_block: str) -> list[RegisterExpectation]:
+_VALID_REG_TYPES: frozenset[str] = frozenset(
+    {"", "I32", "U32", "F32", "I64", "U64", "F64", "BOOL"}
+)
+_VM_REG_LINE_RE = re.compile(r"^[Rr](\d+)\s*=(?!=)\s*(.+)$")
+
+
+def parse_vm_expectations_strict(expected_block: str) -> tuple[list[RegisterExpectation], str]:
     expects: list[RegisterExpectation] = []
     for raw_line in expected_block.split("\n"):
         line = raw_line.strip()
         if not line or line.startswith("//") or line.startswith(";"):
             continue
-        if line[0] not in ("R", "r"):
-            continue
-        eq_pos = line.find("=")
-        if eq_pos == -1:
-            continue
-        reg_str = line[1:eq_pos].strip()
-        if not reg_str.isdigit():
-            continue
-        reg_idx = int(reg_str)
-        if reg_idx < 0 or reg_idx > 255:
+        if line.startswith("TRAP:"):
             continue
 
-        right = line[eq_pos + 1 :].strip()
+        m = _VM_REG_LINE_RE.match(line)
+        if not m:
+            return (
+                [],
+                f"Invalid VM expectation '{line}' (expected 'R<n> = <val> [(TYPE)]' or 'TRAP: ...')",
+            )
+
+        reg_idx = int(m.group(1))
+        if reg_idx < 0 or reg_idx > 255:
+            return (
+                [],
+                f"Invalid VM expectation '{line}' (register index {reg_idx} out of range 0..255)",
+            )
+
+        right = m.group(2).strip()
         reg_type = ""
         open_p = right.find("(")
-        close_p = right.find(")", open_p) if open_p != -1 else -1
-        if open_p != -1 and close_p != -1:
+        if open_p != -1:
+            close_p = right.find(")", open_p)
+            if close_p == -1 or close_p != len(right) - 1:
+                return (
+                    [],
+                    f"Invalid VM expectation '{line}' (expected 'R<n> = <val> [(TYPE)]' or 'TRAP: ...')",
+                )
             reg_type = right[open_p + 1 : close_p].strip()
             right = right[:open_p].strip()
 
+        if not right or reg_type not in _VALID_REG_TYPES:
+            return (
+                [],
+                f"Invalid VM expectation '{line}' (expected 'R<n> = <val> [(TYPE)]' or 'TRAP: ...')",
+            )
+
         expects.append(RegisterExpectation(reg_idx, right, reg_type))
+    return expects, ""
+
+
+def parse_vm_expectations(expected_block: str) -> list[RegisterExpectation]:
+    expects, _ = parse_vm_expectations_strict(expected_block)
     return expects
 
 

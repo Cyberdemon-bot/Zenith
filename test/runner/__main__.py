@@ -35,7 +35,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "dir",
         nargs="?",
-        default="test/cases",
+        default=None,
         help="Directory containing .test files (default: test/cases)",
     )
     parser.add_argument(
@@ -187,7 +187,7 @@ def main(argv: list[str] | None = None) -> int:
                 pass
     args = parse_args(sys.argv[1:] if argv is None else argv)
     project_root = Path(__file__).resolve().parent.parent.parent
-    cases_dir = Path(args.dir)
+    cases_dir = Path(args.dir) if args.dir is not None else (project_root / "test" / "cases")
     if not cases_dir.is_dir():
         print(f"Test directory not found: {cases_dir}", file=sys.stderr)
         return 2
@@ -248,6 +248,8 @@ def main(argv: list[str] | None = None) -> int:
         )
         reporter.report_all(results, wall_ms, mode=mode_name)
         mode_runs.append((mode_name, results, wall_ms))
+        if args.fail_fast and any(r.status not in ("PASS", "UPDATED") for r in results):
+            break
 
     if len(mode_runs) > 1:
         print()

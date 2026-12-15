@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import subprocess
 import threading
 import time
 from collections import defaultdict
@@ -20,7 +19,13 @@ from textual.widgets import Footer, Header, Input, Static, TabbedContent, TabPan
 from textual.widgets.tree import TreeNode
 
 from .planner import TestRunResult, run_test_case
-from .reporter import TIME_UNITS, append_diff_rich, format_duration, format_wall_ms
+from .reporter import (
+    STATUS_STYLES,
+    TIME_UNITS,
+    append_diff_rich,
+    format_duration,
+    format_wall_ms,
+)
 from .testcase import (
     EXPECTED_AST_MARKER,
     EXPECTED_DISASM_MARKER,
@@ -33,18 +38,21 @@ from .testcase import (
 )
 from .worker import (
     WorkerClient,
-    _find_xmake,
+    build_explicit_worker,
     build_worker_modes,
 )
 
 
+_STATUS_GLYPH: dict[str, str] = {
+    "PASS": "✓",
+    "UPDATED": "↻",
+    "FAIL": "✗",
+    "TIMEOUT": "⏱",
+    "CRASH": "!",
+    "ERROR": "!",
+}
 _STATUS_ICON: dict[str, tuple[str, str]] = {
-    "PASS": ("✓", "green"),
-    "UPDATED": ("↻", "cyan"),
-    "FAIL": ("✗", "red"),
-    "TIMEOUT": ("⏱", "yellow"),
-    "CRASH": ("!", "bold red"),
-    "ERROR": ("!", "red"),
+    status: (glyph, STATUS_STYLES[status]) for status, glyph in _STATUS_GLYPH.items()
 }
 
 _FRAC_BLOCKS = " ▏▎▍▌▋▊▉█"
@@ -120,69 +128,55 @@ def _timing_bars(timings_us: list[tuple[str, int]], unit: str, width: int = 24) 
     return out
 
 
-def _render_stage_timings(
-    res: TestRunResult,
+def _append_multi_mode_stage_table(
+    out: Text,
+    modes: list[str],
+    bar_mode: str,
+    ordered_stages: list[str],
+    stage_us: dict[str, dict[str, int]],
+    stage_present: dict[str, set[str]],
     unit: str,
-    mode_results: dict[str, TestRunResult] | None = None,
-    active_mode: str = "",
-    bar_width: int = 18,
-) -> Text:
-    if not mode_results or len(mode_results) <= 1:
-        return _timing_bars(res.timings_us, unit)
-
-    modes = list(mode_results.keys())
-    bar_mode = active_mode if active_mode in mode_results else modes[-1]
-    stage_order: list[str] = []
-    stage_us: dict[str, dict[str, int]] = {m: defaultdict(int) for m in modes}
-    stage_seen: dict[str, set[str]] = {m: set() for m in modes}
-
-    for m in modes:
-        for stage, us in mode_results[m].timings_us:
-            if stage not in stage_us[m]:
-                stage_seen[m].add(stage)
-            stage_us[m][stage] += us
-            if stage not in stage_order:
-                stage_order.append(stage)
-
-    out = Text()
-    if not stage_order:
-        out.append("(no stage timings recorded)\n", style="dim")
-        return out
-
-    bar_color = _mode_color(bar_mode)
+    trailing_header: str,
+    trailing_header_style: str,
+    trailing_divider: str,
+    append_trailing: Callable[[Text, str, int, int], None],
+) -> None:
     out.append(f"  {'Stage':<8}", style="dim bold")
     for m in modes:
         m_color = _mode_color(m)
         out.append(f"  {m:>9}", style=f"bold {m_color}" if m == bar_mode else m_color)
     if len(modes) == 2:
         out.append(f"  {'ratio':>6}", style="dim bold")
-    out.append(f"  {bar_mode}\n", style=f"bold {bar_color}")
+    if trailing_header:
+        out.append(f"  {trailing_header}", style=trailing_header_style)
+    out.append("\n")
 
     out.append(f"  {'─' * 8}", style="dim")
     for _ in modes:
         out.append(f"  {'─' * 9}", style="dim")
     if len(modes) == 2:
         out.append(f"  {'─' * 6}", style="dim")
-    out.append(f"  {'─' * bar_width}\n", style="dim")
+    if trailing_divider:
+        out.append(f"  {trailing_divider}", style="dim")
+    out.append("\n")
 
-    max_bar_us = max((stage_us[bar_mode].get(s, 0) for s in stage_order), default=0)
-    for stage in stage_order:
+    max_bar_us = max((stage_us[bar_mode].get(s, 0) for s in ordered_stages), default=0) or 1
+    for stage in ordered_stages:
         out.append(f"  {stage:<8}", style="bold")
         for m in modes:
-            if stage in stage_seen[m]:
+            if stage in stage_present[m]:
                 val_str = format_duration(stage_us[m][stage], unit)
                 out.append(f"  {val_str:>9}", style="white" if m == bar_mode else "dim")
             else:
                 out.append(f"  {'—':>9}", style="dim")
         if len(modes) == 2:
             m0, m1 = modes[0], modes[1]
-            if stage in stage_seen[m0] and stage in stage_seen[m1]:
+            if stage in stage_present[m0] and stage in stage_present[m1]:
                 r_str, r_style = _format_speedup(stage_us[m0][stage], stage_us[m1][stage])
             else:
                 r_str, r_style = "—", "dim"
             out.append(f"  {r_str:>6}", style=r_style)
-        out.append("  ")
-        _append_bar(out, stage_us[bar_mode].get(stage, 0), max_bar_us, bar_width, bar_color)
+        append_trailing(out, stage, stage_us[bar_mode].get(stage, 0), max_bar_us)
         out.append("\n")
 
     out.append(f"  {'─' * 8}", style="dim")
@@ -203,6 +197,55 @@ def _render_stage_timings(
         r_str, r_style = _format_speedup(totals[modes[0]], totals[modes[1]])
         out.append(f"  {r_str:>6}", style=f"bold {r_style}")
     out.append("\n")
+
+
+def _render_stage_timings(
+    res: TestRunResult,
+    unit: str,
+    mode_results: dict[str, TestRunResult] | None = None,
+    active_mode: str = "",
+    bar_width: int = 18,
+) -> Text:
+    if not mode_results or len(mode_results) <= 1:
+        return _timing_bars(res.timings_us, unit)
+
+    modes = list(mode_results.keys())
+    bar_mode = active_mode if active_mode in mode_results else modes[-1]
+    stage_order: list[str] = []
+    stage_us: dict[str, dict[str, int]] = {m: defaultdict(int) for m in modes}
+    stage_seen: dict[str, set[str]] = {m: set() for m in modes}
+
+    for m in modes:
+        for stage, us in mode_results[m].timings_us:
+            stage_seen[m].add(stage)
+            stage_us[m][stage] += us
+            if stage not in stage_order:
+                stage_order.append(stage)
+
+    out = Text()
+    if not stage_order:
+        out.append("(no stage timings recorded)\n", style="dim")
+        return out
+
+    bar_color = _mode_color(bar_mode)
+
+    def _append_single_bar(buf: Text, _stage: str, bar_us: int, max_us: int) -> None:
+        buf.append("  ")
+        _append_bar(buf, bar_us, max_us, bar_width, bar_color)
+
+    _append_multi_mode_stage_table(
+        out=out,
+        modes=modes,
+        bar_mode=bar_mode,
+        ordered_stages=stage_order,
+        stage_us=stage_us,
+        stage_present=stage_seen,
+        unit=unit,
+        trailing_header=bar_mode,
+        trailing_header_style=f"bold {bar_color}",
+        trailing_divider="─" * bar_width,
+        append_trailing=_append_single_bar,
+    )
     return out
 
 
@@ -344,42 +387,46 @@ def _append_delta(out: Text, delta_us: int, prev_us: int, unit: str, show_pct: b
         out.append(f"  {arrow}{mag}", style=style)
 
 
-def _render_summary(
+def _append_modes_overview(
+    out: Text,
+    active_mode: str,
+    unit: str,
+    all_mode_results: dict[str, list[TestRunResult]],
+    all_mode_wall_ms: dict[str, float] | None,
+) -> None:
+    out.append("All Modes Overview\n", style="bold underline")
+    for m, m_results in all_mode_results.items():
+        m_total = len(m_results)
+        m_passed = sum(1 for r in m_results if r.status in ("PASS", "UPDATED"))
+        m_cpp_us = sum(r.total_cpp_us for r in m_results)
+        m_wall = (all_mode_wall_ms or {}).get(m, 0.0)
+        m_ok = m_passed == m_total
+        prefix = "▶ " if m == active_mode else "  "
+        out.append(f"  {prefix}{m:<8} ", style="bold cyan" if m == active_mode else "bold")
+        out.append(f"{m_passed}/{m_total} passed  ", style="bold green" if m_ok else "bold red")
+        out.append(
+            f"C++ {format_duration(m_cpp_us, unit)}  (wall {format_wall_ms(m_wall, unit)})\n",
+            style="dim",
+        )
+    if "debug" in all_mode_results and "release" in all_mode_results:
+        dbg_us = sum(r.total_cpp_us for r in all_mode_results["debug"])
+        rel_us = sum(r.total_cpp_us for r in all_mode_results["release"])
+        if dbg_us > 0 and rel_us > 0:
+            out.append(
+                f"  Speedup:   release is {dbg_us / rel_us:.2f}x faster than debug (C++ time)\n",
+                style="cyan",
+            )
+    out.append("  Press 'm' to switch detailed breakdown between modes.\n\n", style="dim")
+
+
+def _append_suite_totals(
+    out: Text,
     results: list[TestRunResult],
     wall_ms: float,
     unit: str,
-    mode: str = "",
-    prev: _RunSnapshot | None = None,
-    all_mode_results: dict[str, list[TestRunResult]] | None = None,
-    all_mode_wall_ms: dict[str, float] | None = None,
-) -> Text:
-    out = Text()
-
-    if all_mode_results and len(all_mode_results) > 1:
-        out.append("All Modes Overview\n", style="bold underline")
-        for m, m_results in all_mode_results.items():
-            m_total = len(m_results)
-            m_passed = sum(1 for r in m_results if r.status in ("PASS", "UPDATED"))
-            m_cpp_us = sum(r.total_cpp_us for r in m_results)
-            m_wall = (all_mode_wall_ms or {}).get(m, 0.0)
-            m_ok = m_passed == m_total
-            prefix = "▶ " if m == mode else "  "
-            out.append(f"  {prefix}{m:<8} ", style="bold cyan" if m == mode else "bold")
-            out.append(f"{m_passed}/{m_total} passed  ", style="bold green" if m_ok else "bold red")
-            out.append(
-                f"C++ {format_duration(m_cpp_us, unit)}  (wall {format_wall_ms(m_wall, unit)})\n",
-                style="dim",
-            )
-        if "debug" in all_mode_results and "release" in all_mode_results:
-            dbg_us = sum(r.total_cpp_us for r in all_mode_results["debug"])
-            rel_us = sum(r.total_cpp_us for r in all_mode_results["release"])
-            if dbg_us > 0 and rel_us > 0:
-                out.append(
-                    f"  Speedup:   release is {dbg_us / rel_us:.2f}x faster than debug (C++ time)\n",
-                    style="cyan",
-                )
-        out.append("  Press 'm' to switch detailed breakdown between modes.\n\n", style="dim")
-
+    mode: str,
+    prev: _RunSnapshot | None,
+) -> int:
     total = len(results)
     passed = sum(1 for r in results if r.status in ("PASS", "UPDATED"))
     failed = sum(1 for r in results if r.status == "FAIL")
@@ -390,8 +437,6 @@ def _render_summary(
 
     all_ok = (failed + timeouts + crashes + errors) == 0
     title = f"Suite Summary [{mode}]" if mode else "Suite Summary"
-    if prev is not None and prev.mode and prev.mode != mode:
-        title += f" (vs {prev.mode})"
     out.append(title + "\n", style="bold underline")
     out.append(f"  Passed:   {passed}/{total}", style="bold green" if all_ok else "green")
     if prev is not None and passed != prev.passed:
@@ -411,21 +456,34 @@ def _render_summary(
     if prev is not None:
         _append_delta(out, total_cpp_us - prev.cpp_us, prev.cpp_us, unit, show_pct=True)
     out.append(f"  (wall: {format_wall_ms(wall_ms, unit)})\n\n", style="dim")
+    return total_cpp_us
 
-    if results:
-        sorted_us = sorted(r.total_cpp_us for r in results)
-        avg_us = int(round(total_cpp_us / total))
-        out.append("Latency (per test, C++):\n", style="bold")
-        out.append(
-            f"  min {format_duration(sorted_us[0], unit)}  ·  "
-            f"p50 {format_duration(_percentile(sorted_us, 50), unit)}  ·  "
-            f"p90 {format_duration(_percentile(sorted_us, 90), unit)}  ·  "
-            f"p99 {format_duration(_percentile(sorted_us, 99), unit)}  ·  "
-            f"max {format_duration(sorted_us[-1], unit)}  "
-            f"(avg {format_duration(avg_us, unit)})\n\n",
-            style="dim",
-        )
 
+def _append_latency_line(out: Text, results: list[TestRunResult], total_cpp_us: int, unit: str) -> None:
+    if not results:
+        return
+    sorted_us = sorted(r.total_cpp_us for r in results)
+    avg_us = int(round(total_cpp_us / len(results)))
+    out.append("Latency (per test, C++):\n", style="bold")
+    out.append(
+        f"  min {format_duration(sorted_us[0], unit)}  ·  "
+        f"p50 {format_duration(_percentile(sorted_us, 50), unit)}  ·  "
+        f"p90 {format_duration(_percentile(sorted_us, 90), unit)}  ·  "
+        f"p99 {format_duration(_percentile(sorted_us, 99), unit)}  ·  "
+        f"max {format_duration(sorted_us[-1], unit)}  "
+        f"(avg {format_duration(avg_us, unit)})\n\n",
+        style="dim",
+    )
+
+
+def _append_summary_stage_table(
+    out: Text,
+    results: list[TestRunResult],
+    unit: str,
+    mode: str,
+    prev: _RunSnapshot | None,
+    all_mode_results: dict[str, list[TestRunResult]] | None,
+) -> None:
     if all_mode_results and len(all_mode_results) > 1:
         modes = list(all_mode_results.keys())
         bar_mode = mode if mode in all_mode_results else modes[-1]
@@ -439,129 +497,119 @@ def _render_summary(
                     stage_counts_by_mode[m][stage] += 1
                     all_stages.add(stage)
 
-        if all_stages:
-            ordered_stages = sorted(
-                all_stages,
-                key=lambda s: (
-                    stage_totals_by_mode[bar_mode].get(s, 0),
-                    sum(stage_totals_by_mode[m].get(s, 0) for m in modes),
-                ),
-                reverse=True,
+        if not all_stages:
+            return
+
+        ordered_stages = sorted(
+            all_stages,
+            key=lambda s: (
+                stage_totals_by_mode[bar_mode].get(s, 0),
+                sum(stage_totals_by_mode[m].get(s, 0) for m in modes),
+            ),
+            reverse=True,
+        )
+        stage_present = {
+            m: {s for s, cnt in stage_counts_by_mode[m].items() if cnt > 0} for m in modes
+        }
+        sum_bar_us = sum(stage_totals_by_mode[bar_mode].values()) or 1
+        bar_color = _mode_color(bar_mode)
+        bar_w = 12
+        share_hdr = f"share ({bar_mode})"
+
+        out.append("Time by Stage:\n", style="bold")
+
+        def _append_share_and_avg(buf: Text, stage: str, bar_us: int, max_us: int) -> None:
+            cnt = stage_counts_by_mode[bar_mode].get(stage, 0)
+            pct = (bar_us / sum_bar_us) * 100.0
+            avg_stage_us = int(round(bar_us / cnt)) if cnt else 0
+            buf.append("  ")
+            _append_bar(buf, bar_us, max_us, bar_w, bar_color)
+            buf.append(
+                f" {pct:4.1f}%  avg {format_duration(avg_stage_us, unit):>6} ({cnt}x)",
+                style="dim",
             )
-            sum_bar_us = sum(stage_totals_by_mode[bar_mode].values()) or 1
-            max_bar_us = max((stage_totals_by_mode[bar_mode].get(s, 0) for s in ordered_stages), default=0) or 1
-            bar_color = _mode_color(bar_mode)
-            bar_w = 12
+            if prev is not None and stage in prev.stage_totals:
+                delta = bar_us - prev.stage_totals[stage]
+                if delta != 0:
+                    _append_delta(buf, delta, prev.stage_totals[stage], unit, show_pct=False)
 
-            out.append("Time by Stage:\n", style="bold")
-            out.append(f"  {'Stage':<8}", style="dim bold")
-            for m in modes:
-                m_color = _mode_color(m)
-                out.append(f"  {m:>9}", style=f"bold {m_color}" if m == bar_mode else m_color)
-            if len(modes) == 2:
-                out.append(f"  {'ratio':>6}", style="dim bold")
-            share_hdr = f"share ({bar_mode})"
-            out.append(f"  {share_hdr:<18}  avg ({bar_mode})\n", style="dim bold")
+        _append_multi_mode_stage_table(
+            out=out,
+            modes=modes,
+            bar_mode=bar_mode,
+            ordered_stages=ordered_stages,
+            stage_us=stage_totals_by_mode,
+            stage_present=stage_present,
+            unit=unit,
+            trailing_header=f"{share_hdr:<18}  avg ({bar_mode})",
+            trailing_header_style="dim bold",
+            trailing_divider=f"{'─' * 18}  {'─' * 16}",
+            append_trailing=_append_share_and_avg,
+        )
+        out.append("\n")
+        return
 
-            out.append(f"  {'─' * 8}", style="dim")
-            for _ in modes:
-                out.append(f"  {'─' * 9}", style="dim")
-            if len(modes) == 2:
-                out.append(f"  {'─' * 6}", style="dim")
-            out.append(f"  {'─' * 18}  {'─' * 16}\n", style="dim")
+    stage_totals: dict[str, int] = defaultdict(int)
+    stage_counts: dict[str, int] = defaultdict(int)
+    for r in results:
+        for stage, us in r.timings_us:
+            stage_totals[stage] += us
+            stage_counts[stage] += 1
+    if not stage_totals:
+        return
 
-            for stage in ordered_stages:
-                out.append(f"  {stage:<8}", style="bold")
-                for m in modes:
-                    if stage_counts_by_mode[m].get(stage, 0) > 0:
-                        val_str = format_duration(stage_totals_by_mode[m][stage], unit)
-                        out.append(f"  {val_str:>9}", style="white" if m == bar_mode else "dim")
-                    else:
-                        out.append(f"  {'—':>9}", style="dim")
-                if len(modes) == 2:
-                    m0, m1 = modes[0], modes[1]
-                    if stage_counts_by_mode[m0].get(stage, 0) > 0 and stage_counts_by_mode[m1].get(stage, 0) > 0:
-                        r_str, r_style = _format_speedup(
-                            stage_totals_by_mode[m0][stage],
-                            stage_totals_by_mode[m1][stage],
-                        )
-                    else:
-                        r_str, r_style = "—", "dim"
-                    out.append(f"  {r_str:>6}", style=r_style)
+    out.append("Time by Stage:\n", style="bold")
+    ordered_stages = sorted(stage_totals.items(), key=lambda item: item[1], reverse=True)
+    sum_stage_us = sum(stage_totals.values()) or 1
+    max_stage_us = ordered_stages[0][1] or 1
+    bar_w = 24
+    for stage, us in ordered_stages:
+        cnt = stage_counts[stage]
+        pct = (us / sum_stage_us) * 100.0
+        avg_stage_us = int(round(us / cnt)) if cnt else 0
+        out.append(f"  {stage:<8} ", style="bold")
+        _append_bar(out, us, max_stage_us, bar_w, "cyan")
+        out.append(
+            f" {format_duration(us, unit):>7}  {pct:4.1f}%  avg {format_duration(avg_stage_us, unit)} ({cnt}x)",
+            style="dim",
+        )
+        if prev is not None and stage in prev.stage_totals:
+            delta = us - prev.stage_totals[stage]
+            if delta != 0:
+                _append_delta(out, delta, prev.stage_totals[stage], unit, show_pct=False)
+        out.append("\n")
+    out.append("\n")
 
-                bar_us = stage_totals_by_mode[bar_mode].get(stage, 0)
-                cnt = stage_counts_by_mode[bar_mode].get(stage, 0)
-                pct = (bar_us / sum_bar_us) * 100.0
-                avg_stage_us = int(round(bar_us / cnt)) if cnt else 0
-                out.append("  ")
-                _append_bar(out, bar_us, max_bar_us, bar_w, bar_color)
-                out.append(
-                    f" {pct:4.1f}%  avg {format_duration(avg_stage_us, unit):>6} ({cnt}x)",
-                    style="dim",
-                )
-                if prev is not None and stage in prev.stage_totals:
-                    delta = bar_us - prev.stage_totals[stage]
-                    if delta != 0:
-                        _append_delta(out, delta, prev.stage_totals[stage], unit, show_pct=False)
-                out.append("\n")
 
-            out.append(f"  {'─' * 8}", style="dim")
-            for _ in modes:
-                out.append(f"  {'─' * 9}", style="dim")
-            if len(modes) == 2:
-                out.append(f"  {'─' * 6}", style="dim")
-            out.append("\n")
+def _append_slowest_tests(out: Text, results: list[TestRunResult], unit: str) -> None:
+    if not results:
+        return
+    out.append("Top 10 Slowest Tests (C++ time):\n", style="bold")
+    top10 = sorted(results, key=lambda r: r.total_cpp_us, reverse=True)[:10]
+    max_us = top10[0].total_cpp_us or 1
+    name_w = max(24, *(len(r.name) for r in top10))
+    for r in top10:
+        out.append(f"  {r.name:<{name_w}} ", style="white")
+        _append_bar(out, r.total_cpp_us, max_us, 20, "magenta")
+        out.append(f" {format_duration(r.total_cpp_us, unit)}\n", style="dim")
 
-            out.append(f"  {'Total':<8}", style="bold")
-            mode_sums = {m: sum(stage_totals_by_mode[m].values()) for m in modes}
-            for m in modes:
-                out.append(
-                    f"  {format_duration(mode_sums[m], unit):>9}",
-                    style="bold white" if m == bar_mode else "bold dim",
-                )
-            if len(modes) == 2:
-                r_str, r_style = _format_speedup(mode_sums[modes[0]], mode_sums[modes[1]])
-                out.append(f"  {r_str:>6}", style=f"bold {r_style}")
-            out.append("\n\n")
-    else:
-        stage_totals: dict[str, int] = defaultdict(int)
-        stage_counts: dict[str, int] = defaultdict(int)
-        for r in results:
-            for stage, us in r.timings_us:
-                stage_totals[stage] += us
-                stage_counts[stage] += 1
-        if stage_totals:
-            out.append("Time by Stage:\n", style="bold")
-            ordered_stages = sorted(stage_totals.items(), key=lambda item: item[1], reverse=True)
-            sum_stage_us = sum(stage_totals.values()) or 1
-            max_stage_us = ordered_stages[0][1] or 1
-            bar_w = 24
-            for stage, us in ordered_stages:
-                cnt = stage_counts[stage]
-                pct = (us / sum_stage_us) * 100.0
-                avg_stage_us = int(round(us / cnt)) if cnt else 0
-                out.append(f"  {stage:<8} ", style="bold")
-                _append_bar(out, us, max_stage_us, bar_w, "cyan")
-                out.append(
-                    f" {format_duration(us, unit):>7}  {pct:4.1f}%  avg {format_duration(avg_stage_us, unit)} ({cnt}x)",
-                    style="dim",
-                )
-                if prev is not None and stage in prev.stage_totals:
-                    delta = us - prev.stage_totals[stage]
-                    if delta != 0:
-                        _append_delta(out, delta, prev.stage_totals[stage], unit, show_pct=False)
-                out.append("\n")
-            out.append("\n")
 
-    if results:
-        out.append("Top 10 Slowest Tests (C++ time):\n", style="bold")
-        top10 = sorted(results, key=lambda r: r.total_cpp_us, reverse=True)[:10]
-        max_us = top10[0].total_cpp_us or 1
-        for r in top10:
-            out.append(f"  {r.name:<34} ", style="white")
-            _append_bar(out, r.total_cpp_us, max_us, 20, "magenta")
-            out.append(f" {format_duration(r.total_cpp_us, unit)}\n", style="dim")
-
+def _render_summary(
+    results: list[TestRunResult],
+    wall_ms: float,
+    unit: str,
+    mode: str = "",
+    prev: _RunSnapshot | None = None,
+    all_mode_results: dict[str, list[TestRunResult]] | None = None,
+    all_mode_wall_ms: dict[str, float] | None = None,
+) -> Text:
+    out = Text()
+    if all_mode_results and len(all_mode_results) > 1:
+        _append_modes_overview(out, mode, unit, all_mode_results, all_mode_wall_ms)
+    total_cpp_us = _append_suite_totals(out, results, wall_ms, unit, mode, prev)
+    _append_latency_line(out, results, total_cpp_us, unit)
+    _append_summary_stage_table(out, results, unit, mode, prev, all_mode_results)
+    _append_slowest_tests(out, results, unit)
     return out
 
 
@@ -683,16 +731,21 @@ class ZenithTestExplorer(App[int]):
         self.cases_dir = cases_dir
         self.project_root = project_root
         self.modes: list[str] = [m for m, _ in targets]
-        self.mode_bins: dict[str, Path] = {m: p for m, p in targets}
         self._explicit_worker = explicit_worker
-        self.view_mode: str = "release" if "release" in self.mode_bins else self.modes[0]
+        self.view_mode: str = "release" if "release" in self.modes else self.modes[0]
         self.timeout_ms = timeout_ms
         self.unit = unit
 
-        self.workers_by_mode: dict[str, WorkerClient] = {
-            m: WorkerClient(p, cwd=project_root) for m, p in targets
-        }
         self._worker_lock = threading.Lock()
+        self._closing: bool = False
+        self.workers_by_mode: dict[str, WorkerClient] = {}
+        try:
+            for m, p in targets:
+                self.workers_by_mode[m] = WorkerClient(p, cwd=project_root)
+        except Exception:
+            for w in self.workers_by_mode.values():
+                w.close()
+            raise
         self.cases: list[TestCase] = []
         self.case_map: dict[str, TestCase] = {}
         self.mode_results: dict[str, dict[str, TestRunResult]] = {m: {} for m in self.modes}
@@ -747,11 +800,15 @@ class ZenithTestExplorer(App[int]):
         tree.focus()
         self._start_run_all(rebuild=False)
 
-    def on_unmount(self) -> None:
-        self.workers.cancel_all()
+    def _close_workers(self) -> None:
         with self._worker_lock:
+            self._closing = True
             for worker in self.workers_by_mode.values():
                 worker.close()
+
+    def on_unmount(self) -> None:
+        self.workers.cancel_all()
+        self._close_workers()
 
     def _call_ui(self, fn: Callable[..., Any], *args: Any) -> None:
         try:
@@ -788,25 +845,18 @@ class ZenithTestExplorer(App[int]):
     def run_all_tests(self, rebuild: bool = False) -> None:
         new_bins: dict[str, Path] = {}
         try:
+            if self._closing:
+                return
             if rebuild:
                 build_desc = " + ".join(self.modes)
                 self._call_ui(self._set_subtitle, f"Building TestWorker ({build_desc})...")
                 try:
                     if self._explicit_worker is not None:
-                        xmake = _find_xmake()
-                        proc = subprocess.run(
-                            [xmake, "build", "TestWorker"],
-                            cwd=str(self.project_root),
+                        new_bin = build_explicit_worker(
+                            self._explicit_worker,
+                            project_root=self.project_root,
                             capture_output=True,
-                            text=True,
                         )
-                        if proc.returncode != 0:
-                            err_text = (proc.stderr or proc.stdout).strip()
-                            self._call_ui(self._show_build_error, err_text)
-                            return
-                        new_bin = Path(self._explicit_worker)
-                        if not new_bin.is_file():
-                            raise FileNotFoundError(f"TestWorker binary not found: {new_bin}")
                         new_bins[self.modes[0]] = new_bin
                     else:
                         new_bins = build_worker_modes(
@@ -815,9 +865,12 @@ class ZenithTestExplorer(App[int]):
                             capture_output=True,
                         )
                 except Exception as exc:
-                    self._call_ui(self._show_build_error, str(exc))
+                    if not self._closing:
+                        self._call_ui(self._show_build_error, str(exc))
                     return
                 with self._worker_lock:
+                    if self._closing:
+                        return
                     for m, bin_path in new_bins.items():
                         self.workers_by_mode[m].restart(binary_path=bin_path)
 
@@ -825,22 +878,27 @@ class ZenithTestExplorer(App[int]):
             new_mode_results: dict[str, dict[str, TestRunResult]] = {}
             new_mode_wall_ms: dict[str, float] = {}
             for m in self.modes:
+                if self._closing:
+                    return
                 self._call_ui(self._set_subtitle, f"Running tests ({m})...")
                 worker = self.workers_by_mode[m]
                 mode_res: dict[str, TestRunResult] = {}
                 t0 = time.perf_counter()
                 with self._worker_lock:
                     for tc in cases:
+                        if self._closing:
+                            return
                         mode_res[tc.name] = run_test_case(worker, tc, timeout_ms=self.timeout_ms)
                 new_mode_wall_ms[m] = (time.perf_counter() - t0) * 1000.0
                 new_mode_results[m] = mode_res
 
+            if self._closing:
+                return
             self._call_ui(
                 self._apply_all_results,
                 cases,
                 new_mode_results,
                 new_mode_wall_ms,
-                new_bins,
             )
         finally:
             self._call_ui(self._finish_busy)
@@ -881,6 +939,15 @@ class ZenithTestExplorer(App[int]):
         hint.append("↑ / ↓", style="bold")
         hint.append(" to browse tests in the explorer.\n", style="dim")
         hint.append("• Press ", style="dim")
+        hint.append("m", style="bold")
+        hint.append(" to switch viewed mode (debug / release).\n", style="dim")
+        hint.append("• Press ", style="dim")
+        hint.append("r / R / b", style="bold")
+        hint.append(" to re-run test, run all, or build & run.\n", style="dim")
+        hint.append("• Press ", style="dim")
+        hint.append("f", style="bold")
+        hint.append(" to filter failures only.\n", style="dim")
+        hint.append("• Press ", style="dim")
         hint.append("t", style="bold")
         hint.append(" to switch time unit (auto / µs / ms).\n", style="dim")
         hint.append("• Press ", style="dim")
@@ -903,6 +970,12 @@ class ZenithTestExplorer(App[int]):
             res = self.mode_results.get(m, {}).get(name)
             if res is not None and res.status not in ("PASS", "UPDATED"):
                 return m, res
+        if view_res is not None and view_res.status == "UPDATED":
+            return self.view_mode, view_res
+        for m in self.modes:
+            res = self.mode_results.get(m, {}).get(name)
+            if res is not None and res.status == "UPDATED":
+                return m, res
         if view_res is not None:
             return self.view_mode, view_res
         for m in self.modes:
@@ -924,11 +997,8 @@ class ZenithTestExplorer(App[int]):
         cases: list[TestCase],
         new_mode_results: dict[str, dict[str, TestRunResult]],
         new_mode_wall_ms: dict[str, float],
-        new_bins: dict[str, Path] | None = None,
     ) -> None:
         self._busy = False
-        if new_bins:
-            self.mode_bins.update(new_bins)
         for m in self.modes:
             prev_map = self.mode_results.get(m)
             if prev_map:
@@ -1172,16 +1242,17 @@ class ZenithTestExplorer(App[int]):
 
     @work(thread=True, exclusive=True, group="artifacts")
     def _load_artifacts_for(self, name: str, tc: TestCase, mode: str) -> None:
-        if self.selected_name != name or self.view_mode != mode or self._busy:
+        if self._closing or self.selected_name != name or self.view_mode != mode or self._busy:
             return
         worker = self.workers_by_mode[mode]
         with self._worker_lock:
-            if self.selected_name != name or self.view_mode != mode or self._busy:
+            if self._closing or self.selected_name != name or self.view_mode != mode or self._busy:
                 return
             res = run_test_case(worker, tc, timeout_ms=self.timeout_ms, dump=True)
         outputs = dict(res.outputs)
         cacheable = res.status not in ("ERROR", "CRASH", "TIMEOUT")
-        self._call_ui(self._finish_artifacts, name, mode, outputs, cacheable)
+        if not self._closing:
+            self._call_ui(self._finish_artifacts, name, mode, outputs, cacheable)
 
     def _finish_artifacts(
         self,
@@ -1200,17 +1271,20 @@ class ZenithTestExplorer(App[int]):
             tc = load_test_case(path, self.cases_dir)
             per_mode: dict[str, TestRunResult] = {}
             for idx, m in enumerate(self.modes):
-                if idx > 0 and update:
-                    tc = load_test_case(path, self.cases_dir)
                 worker = self.workers_by_mode[m]
                 with self._worker_lock:
+                    if self._closing:
+                        return
                     per_mode[m] = run_test_case(
                         worker,
                         tc,
                         timeout_ms=self.timeout_ms,
                         update=(update and idx == 0),
                     )
-            self._call_ui(self._after_single_run, name, tc, per_mode)
+                if idx == 0 and update:
+                    tc = load_test_case(path, self.cases_dir)
+            if not self._closing:
+                self._call_ui(self._after_single_run, name, tc, per_mode)
         finally:
             self._call_ui(self._finish_busy)
 
@@ -1284,7 +1358,8 @@ class ZenithTestExplorer(App[int]):
     def action_cycle_unit(self) -> None:
         idx = TIME_UNITS.index(self.unit)
         self.unit = TIME_UNITS[(idx + 1) % len(TIME_UNITS)]
-        self._update_header_subtitle()
+        if not self._busy:
+            self._update_header_subtitle()
         self._refresh_tree_labels_in_place()
         self._update_summary_tab()
         if self.selected_name:
@@ -1292,12 +1367,13 @@ class ZenithTestExplorer(App[int]):
 
     def action_toggle_mode(self) -> None:
         if len(self.modes) < 2:
-            self._set_subtitle("Single worker mode (--worker)")
+            self.notify("Single worker mode (--worker)")
             return
         idx = self.modes.index(self.view_mode)
         self.view_mode = self.modes[(idx + 1) % len(self.modes)]
         self._recompute_combined_results()
-        self._update_header_subtitle()
+        if not self._busy:
+            self._update_header_subtitle()
         self._refresh_tree_labels_in_place()
         self._update_summary_tab()
         if self.selected_name:
@@ -1341,7 +1417,8 @@ class ZenithTestExplorer(App[int]):
 
     def action_toggle_failures_only(self) -> None:
         self.failures_only = not self.failures_only
-        self._update_header_subtitle()
+        if not self._busy:
+            self._update_header_subtitle()
         self._rebuild_tree()
 
     def action_tab_1(self) -> None:
@@ -1373,7 +1450,10 @@ def run_tui(
         unit=unit,
         explicit_worker=explicit_worker,
     )
-    app.run()
+    try:
+        app.run()
+    finally:
+        app._close_workers()
     has_failures = any(
         r.status not in ("PASS", "UPDATED")
         for res_map in app.mode_results.values()

@@ -30,6 +30,24 @@ else:
 
 TIME_UNITS: tuple[str, ...] = ("auto", "us", "ms")
 
+STATUS_STYLES: dict[str, str] = {
+    "PASS": "green",
+    "UPDATED": "cyan",
+    "FAIL": "red",
+    "TIMEOUT": "yellow",
+    "CRASH": "bold red",
+    "ERROR": "red",
+}
+
+STATUS_ANSI: dict[str, str] = {
+    "PASS": "32",
+    "UPDATED": "36",
+    "FAIL": "31",
+    "TIMEOUT": "33",
+    "CRASH": "1;31",
+    "ERROR": "31",
+}
+
 
 def format_duration(us: int, unit: str = "auto") -> str:
     if unit == "us":
@@ -143,16 +161,8 @@ class Reporter:
             table.add_column("TEST CASE", min_width=36)
             table.add_column("C++ TIME", justify="right", width=9)
             table.add_column("PIPELINE")
-            style_map = {
-                "PASS": "green",
-                "UPDATED": "cyan",
-                "FAIL": "red",
-                "TIMEOUT": "yellow",
-                "CRASH": "bold red",
-                "ERROR": "red",
-            }
             for r in results:
-                st = style_map.get(r.status, "white")
+                st = STATUS_STYLES.get(r.status, "white")
                 table.add_row(
                     Text(f"[{r.status}]", style=st),
                     r.name,
@@ -165,16 +175,8 @@ class Reporter:
         name_w = max(10, *(len(r.name) for r in results)) if results else 40
         print(f"{'STATUS':<10} {'TEST CASE':<{name_w}} {'TIME':>8}  PIPELINE")
         print("-" * (name_w + 32))
-        color_map = {
-            "PASS": "32",
-            "UPDATED": "36",
-            "FAIL": "31",
-            "TIMEOUT": "33",
-            "CRASH": "1;31",
-            "ERROR": "31",
-        }
         for r in results:
-            tag = self._c(color_map.get(r.status, "0"), f"[{r.status}]")
+            tag = self._c(STATUS_ANSI.get(r.status, "0"), f"[{r.status}]")
             pad = " " * max(0, 10 - len(r.status) - 2)
             dur = format_duration(r.total_cpp_us, self.unit)
             print(f"{tag}{pad} {r.name:<{name_w}} {dur:>8}  {_fmt_pipeline(r.timings_us, self.unit)}")
@@ -248,7 +250,11 @@ class Reporter:
                 print(f"  stderr:\n{r.stderr}")
         elif r.status == "ERROR":
             print(f"  Fatal error: {r.fatal_error}")
+            if r.last_cmd:
+                print(f"  Command: {r.last_cmd}")
         else:
+            if r.timings_us:
+                print(f"  Pipeline: {pipe_str}")
             for m in r.mismatches:
                 print(f"  {m.section} mismatch:")
                 for dl in format_diff_lines(m.expected, m.actual, m.section, context=2):
@@ -357,7 +363,7 @@ def save_json_report(
 ) -> None:
     payload = _build_report_payload(results, wall_ms, mode=mode)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8", newline="\n")
+    path.write_bytes((json.dumps(payload, indent=2) + "\n").encode("utf-8"))
 
 
 def save_multi_mode_json_report(
@@ -380,4 +386,4 @@ def save_multi_mode_json_report(
         },
     }
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8", newline="\n")
+    path.write_bytes((json.dumps(payload, indent=2) + "\n").encode("utf-8"))

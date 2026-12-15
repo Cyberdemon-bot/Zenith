@@ -399,8 +399,7 @@ namespace Zenith
         else if constexpr (op == Opcode::Ret)
         {
             ZN_EXTRACT(iABC, a);
-            if (a != 0)
-                regs[0] = regs[a];
+            if (a != 0) regs[0] = regs[a];
             if (state->GetFrameDepth() == 1) [[unlikely]]
             {
                 state->CurrentFrame().IP = ip;
@@ -476,4 +475,4 @@ namespace Zenith
 #endif
         return !state.HasError();
     }
-} // namespace Zenith
+} 

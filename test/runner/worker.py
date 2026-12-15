@@ -209,6 +209,32 @@ def resolve_worker_binaries(
     return resolved
 
 
+def build_explicit_worker(
+    explicit_path: str | Path,
+    project_root: Path | None = None,
+    capture_output: bool = True,
+) -> Path:
+    xmake = _find_xmake()
+    cwd = str(project_root) if project_root else None
+    proc = subprocess.run(
+        [xmake, "build", "TestWorker"],
+        cwd=cwd,
+        capture_output=capture_output,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout or "").strip() if capture_output else ""
+        raise RuntimeError(
+            f"xmake build TestWorker failed (exit {proc.returncode})"
+            + (f":\n{detail}" if detail else "")
+        )
+    bin_path = Path(explicit_path)
+    if not bin_path.is_file():
+        raise FileNotFoundError(f"TestWorker binary not found: {bin_path}")
+    return bin_path
+
+
 _WIN_NTSTATUS: dict[int, str] = {
     0xC0000005: "STATUS_ACCESS_VIOLATION",
     0xC00000FD: "STATUS_STACK_OVERFLOW",
@@ -367,8 +393,10 @@ class WorkerClient:
         self._start()
 
     def ensure_session(self, timeout_ms: int = 2000) -> dict[str, Any]:
-        if self._proc is not None and self._session_open:
+        if self._proc is not None and self._proc.poll() is None and self._session_open:
             return {"ok": True}
+        if self._proc is not None and self._proc.poll() is not None:
+            self._kill_process()
         reply = self.send("BEGIN", timeout_ms=timeout_ms)
         if reply.get("ok"):
             self._session_open = True
@@ -402,17 +430,21 @@ class WorkerClient:
         try:
             data = json.loads(text)
         except json.JSONDecodeError as exc:
-            rc, stderr_text = self._kill_process()
+            pre_rc = self._proc.poll() if self._proc is not None else None
+            _, stderr_text = self._kill_process()
             detail = f"Malformed JSON from worker: {text!r} ({exc})"
             if stderr_text:
                 detail = f"{detail}\n{stderr_text}"
-            raise WorkerCrashError(command_line, rc, _describe_returncode(rc), detail)
+            sig = _describe_returncode(pre_rc) if pre_rc is not None else "protocol error"
+            raise WorkerCrashError(command_line, pre_rc, sig, detail)
         if not isinstance(data, dict):
-            rc, stderr_text = self._kill_process()
+            pre_rc = self._proc.poll() if self._proc is not None else None
+            _, stderr_text = self._kill_process()
             detail = f"Expected JSON object from worker, got {type(data).__name__}: {text!r}"
             if stderr_text:
                 detail = f"{detail}\n{stderr_text}"
-            raise WorkerCrashError(command_line, rc, _describe_returncode(rc), detail)
+            sig = _describe_returncode(pre_rc) if pre_rc is not None else "protocol error"
+            raise WorkerCrashError(command_line, pre_rc, sig, detail)
         return data
 
     def close(self) -> None:
