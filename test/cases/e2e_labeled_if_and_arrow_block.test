@@ -1,0 +1,47 @@
+// === INPUT: SOURCE ===
+func calc(v: i64) -> i64 {
+    return v * 2;
+}
+
+func classify_labeled(n: i64) -> i64 {
+    let res = 'f: if n < 0 {
+        let t = calc(n);
+        break 'f t - 1;
+    } else if n == 0 {
+        break 'f 100;
+    } else {
+        break 'f n + 10;
+    };
+    return res;
+}
+
+func main() -> i64 {
+    let r1 = classify_labeled(-3);
+    let r2 = classify_labeled(0);
+    let r3 = classify_labeled(5);
+
+    let (tx, ty) = 'pair: if true {
+        let base = 7;
+        break 'pair (base, base + 3);
+    } else {
+        break 'pair (0, 0);
+    };
+
+    let mixed: i64 = 'mix: if false {
+        let a = 1;
+        break 'mix a;
+    } else => 40;
+
+    let arrow_blk = if false => 0 else => 'eb: {
+        let b = 12;
+        break 'eb b + 8;
+    };
+
+    let wh_wrap = (a where [a = 10]) + 5;
+    let wh_if = if true => a else => b where [a = 2, b = 99];
+
+    return r1 + r2 + r3 + tx + ty + mixed + arrow_blk + wh_wrap + wh_if;
+}
+
+// === EXPECTED VM ===
+R0 = 202 (I64)

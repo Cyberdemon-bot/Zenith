@@ -37,9 +37,9 @@ func main() {
 13:27 Cannot unpack type 'i64' into 2-element tuple pattern
 17:17 Invalid type cast from '(i64, i64)' to '(i64, i64)'
 18:17 Invalid type cast from '(i64, i64)' to 'i64'
-21:19 Invalid operand type '(i64, i64)' for operator '-'
 19:18 Invalid operand type '(i64, i64)' for operator '<'
 20:19 Invalid operand type '(i64, i64)' for operator '+'
+21:19 Invalid operand type '(i64, i64)' for operator '-'
 
 // === EXPECTED TYPES ===
 (Program

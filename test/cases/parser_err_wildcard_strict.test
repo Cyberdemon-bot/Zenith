@@ -1,0 +1,21 @@
+// === INPUT: SOURCE ===
+func _() {}
+struct _;
+struct Bad { _: i64 }
+
+func main() {
+    let x = _;
+    _ = 1;
+    let y: _ = 1;
+    let big = 1e500;
+}
+
+// === EXPECTED ERRORS ===
+1:6 Wildcard '_' cannot be used as an identifier
+2:8 Wildcard '_' cannot be used as an identifier
+3:14 Wildcard '_' cannot be used as an identifier
+3:21 Unexpected '}' at top level
+6:13 Wildcard '_' cannot be used as an identifier
+7:5 Wildcard '_' cannot be used as an identifier
+8:12 Wildcard '_' cannot be used as a type
+9:15 Decimal literal out of range

@@ -66,10 +66,12 @@ namespace Zenith {
         std::vector<ControlTarget> m_Targets;
         std::vector<CTType> m_Scratch;
         std::vector<CTType> m_NodeTypes;
+        std::vector<uint32_t> m_PendingNodes;
 
         // checker
         CTType CheckBlock(uint32_t node, CTType expected, std::string_view label = "", bool push_target = false);
-        CTType CheckIf(uint32_t node, CTType expected, std::string_view label = "");
+        CTType CheckIf(uint32_t node, CTType expected, std::string_view label = "",
+                       bool inherited_label = false, bool* out_produced_value = nullptr);
         CTType CheckFor(uint32_t node, CTType expected, std::string_view label = "");
         bool CheckPattern(uint32_t pattern_node, CTType type, bool allow_mut);
         void CheckStmt(uint32_t node);
@@ -94,7 +96,7 @@ namespace Zenith {
         // helpers
         CTType SetNodeType(uint32_t node, CTType type);
         CTType ResolveTypeNode(uint32_t type_node);
-        CTType ValidateIntLiteral(uint32_t node, int64_t val, CTType expected, DiagType diag);
+        CTType ValidateIntLiteral(uint32_t node, uint64_t mag, bool is_neg, CTType expected, DiagType diag);
         CTType ValidateExpr(uint32_t node, CTType expected, DiagType diag = DiagType::TypeMismatch);
 
         std::string_view GetName(uint32_t node) const;

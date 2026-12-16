@@ -1,14 +1,18 @@
 #pragma once
 
-#include "Steps/StepUtils.h"
-
-#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <iostream>
 #include <string>
 #include <string_view>
 #include <vector>
+
+struct ErrorInfo
+{
+    uint32_t line = 0;
+    uint32_t col = 0;
+    std::string message;
+};
 
 namespace JsonWriter {
 
@@ -48,12 +52,6 @@ namespace JsonWriter {
         std::cout << line << '\n' << std::flush;
     }
 
-    inline uint64_t MsToUs(float ms)
-    {
-        if (ms <= 0.0f) return 0;
-        return static_cast<uint64_t>(std::llround(static_cast<double>(ms) * 1000.0));
-    }
-
     inline void WriteOk()
     {
         FlushLine("{\"ok\":true}");
@@ -67,10 +65,10 @@ namespace JsonWriter {
         FlushLine(out);
     }
 
-    inline void WriteStage(float timeMs, const std::vector<ErrorInfo>& errors)
+    inline void WriteStage(uint64_t timeUs, const std::vector<ErrorInfo>& errors)
     {
         std::string out = "{\"ok\":true,\"us\":";
-        out += std::to_string(MsToUs(timeMs));
+        out += std::to_string(timeUs);
         out += ",\"errors\":[";
         for (size_t i = 0; i < errors.size(); ++i)
         {
@@ -87,10 +85,10 @@ namespace JsonWriter {
         FlushLine(out);
     }
 
-    inline void WriteInspectText(float timeMs, std::string_view data)
+    inline void WriteInspectText(uint64_t timeUs, std::string_view data)
     {
         std::string out = "{\"ok\":true,\"us\":";
-        out += std::to_string(MsToUs(timeMs));
+        out += std::to_string(timeUs);
         out += ",\"data\":";
         WriteEscaped(out, data);
         out.push_back('}');

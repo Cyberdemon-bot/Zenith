@@ -1,0 +1,9 @@
+// === INPUT: SOURCE ===
+'123;
+func f(x: dyn 123) {}
+func g(x: dyn Foo<) {}
+
+// === EXPECTED ERRORS ===
+1:1 Unexpected token in prefix expression
+2:15 Expected trait/class name after 'dyn'
+3:19 Expected type annotation

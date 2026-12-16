@@ -11,7 +11,7 @@ namespace Zenith {
 
     class State;
     struct Instruction;
-    union Value;
+    struct Value;
     enum class RuntimeErrorCode : uint8_t;
 
     class Executor 

@@ -66,6 +66,118 @@ def normalize_newlines(text: str) -> str:
     return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
+def _tokenize_sexpr(s: str) -> list[tuple[str, str]]:
+    tokens: list[tuple[str, str]] = []
+    n = len(s)
+    i = 0
+    while i < n:
+        ch = s[i]
+        if ch.isspace():
+            i += 1
+            continue
+        if ch == "(":
+            tokens.append(("LPAREN", "("))
+            i += 1
+            continue
+        if ch == ")":
+            tokens.append(("RPAREN", ")"))
+            i += 1
+            continue
+        if ch == '"':
+            start = i
+            i += 1
+            while i < n:
+                if s[i] == "\\" and i + 1 < n:
+                    i += 2
+                elif s[i] == '"':
+                    i += 1
+                    break
+                else:
+                    i += 1
+            tokens.append(("ATOM", s[start:i]))
+            continue
+
+        start = i
+        while i < n and not s[i].isspace() and s[i] not in "()":
+            i += 1
+        word = s[start:i]
+        tokens.append(("ATOM", word))
+
+        # An unquoted attribute key (e.g. ':type') may be followed by a parenthesized
+        # value such as '(i64, (bool, f64))'; capture that balanced group as one ATOM.
+        if word.startswith(":"):
+            j = i
+            while j < n and s[j].isspace():
+                j += 1
+            if j < n and s[j] == "(":
+                val_start = j
+                depth = 0
+                while j < n:
+                    c = s[j]
+                    if c == '"':
+                        j += 1
+                        while j < n:
+                            if s[j] == "\\" and j + 1 < n:
+                                j += 2
+                            elif s[j] == '"':
+                                j += 1
+                                break
+                            else:
+                                j += 1
+                        continue
+                    if c == "(":
+                        depth += 1
+                    elif c == ")":
+                        depth -= 1
+                        if depth == 0:
+                            j += 1
+                            break
+                    j += 1
+                tokens.append(("ATOM", s[val_start:j]))
+                i = j
+    return tokens
+
+
+def format_sexpr(raw: str) -> str:
+    s = raw.strip()
+    if not s.startswith("("):
+        return s
+
+    tokens = _tokenize_sexpr(s)
+    lines: list[str] = []
+
+    def emit_node(pos: int, depth: int) -> int:
+        if pos >= len(tokens) or tokens[pos][0] != "LPAREN":
+            return pos
+        pos += 1
+        atoms: list[str] = []
+        while pos < len(tokens) and tokens[pos][0] == "ATOM":
+            atoms.append(tokens[pos][1])
+            pos += 1
+
+        pad = "  " * depth
+        header = " ".join(atoms)
+        if pos < len(tokens) and tokens[pos][0] == "RPAREN":
+            lines.append(f"{pad}({header})")
+            return pos + 1
+
+        lines.append(f"{pad}({header}")
+        while pos < len(tokens) and tokens[pos][0] == "LPAREN":
+            pos = emit_node(pos, depth + 1)
+        if pos < len(tokens) and tokens[pos][0] == "RPAREN":
+            pos += 1
+        lines.append(f"{pad})")
+        return pos
+
+    pos = 0
+    while pos < len(tokens):
+        if tokens[pos][0] == "LPAREN":
+            pos = emit_node(pos, 0)
+        else:
+            pos += 1
+    return "\n".join(lines)
+
+
 def format_error(err: ErrorInfo) -> str:
     base = f"{err.line}:{err.col}"
     return f"{base} {err.message}" if err.message else base

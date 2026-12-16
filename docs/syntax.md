@@ -1,6 +1,6 @@
 # Zenith Language Syntax Specification
 
-**Last updated:** 2026-12-08
+**Last updated:** 2026-12-16
 
 This document describes the concrete grammar and syntax of the Zenith programming language as implemented in the compiler parser.
 
@@ -31,7 +31,7 @@ Functions can optionally be exported with `pub` and declare parameters and retur
 ```ebnf
 func_decl        := "pub"? "func" IDENT "(" param_list? ")" ( "->" type_annotation )? block_expr
 param_list       := param ( "," param )* ","?
-param            := IDENT ":" type_annotation
+param            := ( IDENT | "_" ) ":" type_annotation
 ```
 
 *Example:*
@@ -97,6 +97,7 @@ tuple_pattern    := "(" pattern "," ( pattern ( "," pattern )* ","? )? ")"
 
 *Notes:*
 * `()` is not a valid pattern; use `_` to discard `unit` values.
+* `_` is strictly reserved as a wildcard discard: permitted in patterns, function parameter discards (`func f(_: i64)`), and `for _ in iter`, and forbidden as an identifier, type name, declaration name, or assignment target.
 * `mut` is only permitted on `IDENT` inside `let` statements; it is disallowed on `_` and anywhere inside `where` bindings.
 * Optional type annotations are placed outside the pattern (`let pattern: Type = expr;`, `where [pattern: Type = expr]`), never nested inside `tuple_pattern`.
 
@@ -142,7 +143,7 @@ items[0] *= 2;
 Only calls or block-like expressions (`{...}`, `if`, `for`, labeled expressions) are valid statements. Block-like expressions closed by `}` do not require a trailing semicolon.
 
 ```ebnf
-expr_stmt        := block_like_expr ";"?
+expr_stmt        := block_like_expr ( "where" "[" binding_list? "]" ";" | ";"? )
                   | call_expr ";"
 ```
 
@@ -253,13 +254,18 @@ block_expr       := "{" statement* "}"
 
 labeled_expr     := LABEL ":" ( block_expr | if_expr | for_expr )
 
-if_expr          := "if" expr ( "=>" expr | block_expr ) 
-                    ( "else" ( if_expr | "=>" expr | block_expr ) )?
+if_expr          := "if" expr ( "=>" expr_no_where | block_expr ) 
+                    ( "else" ( if_expr | "=>" expr_no_where | block_expr ) )?
 
 for_expr         := "for" block_expr                             (* infinite loop *)
                   | "for" expr block_expr                        (* while loop *)
-                  | "for" IDENT "in" expr block_expr             (* for-in loop *)
+                  | "for" ( IDENT | "_" ) "in" expr block_expr   (* for-in loop *)
 ```
+
+*Notes (Block-Like Expressions):*
+* Bare `struct_init` (`Foo { ... }`) and `new Foo { ... }` are disallowed directly inside `if` conditions, `for` conditions, and `for-in` iterables so `{` unambiguously starts the body block; wrap them in parentheses (`if (Foo { x: 1 }) { ... }`).
+* Directly after `=>`, an unlabeled `{ ... }` block is rejected (`=> 'label: { ... }` is permitted).
+* Arrow branches (`=> expr_no_where`) parse at `P_WHERE` precedence so `if c => a else => b where [a = 1, b = 2]` scopes `where` over the entire `if` expression. To attach `where` to a single branch, parenthesize it: `if c => (a where [a = 1]) else => b`.
 
 *Example:*
 ```zenith
@@ -305,7 +311,7 @@ binop            := "or"
 ```
 
 *Notes (`where`):*
-* `where` is non-associative: chained `expr where [...] where [...]` requires parentheses.
+* `where` is non-associative and terminal: neither another `where [...]` nor any infix/postfix operator (e.g., `+`, `as`, `.`, `()`, `[]`) may follow `]` directly without wrapping the `where` expression in parentheses (`(a where [a = 1]) + 2`).
 * An empty binding list (`expr where []`) is syntactically accepted and treated as a no-op.
 
 *Example (`where`):*

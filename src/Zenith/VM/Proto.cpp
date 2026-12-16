@@ -56,8 +56,6 @@ namespace Zenith {
         p.CodeCount = static_cast<uint32_t>(b.m_Code.size());
         p.ConstOffset = static_cast<uint32_t>(m_Constants.size());
         p.ConstCount = static_cast<uint32_t>(b.m_Constants.size());
-        p.FirstChild = b.m_FirstChild;
-        p.ChildCount = b.m_ChildCount;
         p.NumParams = b.m_NumParams;
         p.NumReturn = b.m_NumReturn;
         p.MaxRegs = b.m_MaxRegs;
@@ -69,10 +67,9 @@ namespace Zenith {
     void Module::SetEntry(uint16_t id)
     {
         ZN_CORE_ASSERT(!m_Frozen, "Module is frozen");
-        ZN_CORE_ASSERT(!m_HasEntry, "Entry proto already set");
+        ZN_CORE_ASSERT(m_EntryProto == INVALID_PROTO, "Entry proto already set");
         ZN_CORE_ASSERT(id < m_Protos.size(), "Invalid entry proto id");
         m_EntryProto = id;
-        m_HasEntry = true;
     }
 
     void Module::Freeze() 
@@ -94,7 +91,6 @@ namespace Zenith {
         m_Constants.clear();
         m_Code.clear();
         m_EntryProto = INVALID_PROTO;
-        m_HasEntry = false;
         m_Frozen = false;
     }
 }

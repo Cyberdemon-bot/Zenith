@@ -1,14 +1,15 @@
 #pragma once
 
-#include "Steps/AstStep.h"
-#include "Steps/CompileStep.h"
-#include "Steps/LowerStep.h"
-#include "Steps/StepUtils.h"
-#include "Steps/TypeCheckerStep.h"
-#include "Steps/VmStep.h"
+#include "JsonWriter.h"
 
+#include "Zenith/Compiler/Ast.h"
+#include "Zenith/Compiler/CodeGen.h"
+#include "Zenith/Compiler/Lowerer.h"
+#include "Zenith/Compiler/Parser.h"
+#include "Zenith/Compiler/TypeChecker.h"
 #include "Zenith/Core/Base.h"
 #include "Zenith/VM/Proto.h"
+#include "Zenith/VM/State.h"
 
 #include <cstdint>
 #include <string>
@@ -28,7 +29,7 @@ public:
     struct StageReply
     {
         bool ok = false;
-        float timeMs = 0.0f;
+        uint64_t timeUs = 0;
         std::vector<ErrorInfo> errors;
         std::string fatal;
     };
@@ -37,7 +38,7 @@ public:
     {
         bool ok = false;
         bool isVm = false;
-        float timeMs = 0.0f;
+        uint64_t timeUs = 0;
         std::string data;
         bool trapped = false;
         std::string trapMessage;
@@ -50,14 +51,21 @@ public:
     InspectReply Inspect(std::string_view target);
 
 private:
+    struct VmResult
+    {
+        bool trapped = false;
+        std::string trapMessage;
+        std::vector<uint64_t> regs;
+    };
+
     InputKind m_Kind = InputKind::None;
     std::string m_Input;
 
-    AstStep m_AstStep;
-    TypeCheckerStep m_TypeCheckerStep;
-    LowerStep m_LowerStep;
-    CompileStep m_CompileStep;
-    VmStep m_VmStep;
+    Zenith::Parser m_Parser;
+    Zenith::TypeChecker m_Checker;
+    Zenith::Lowerer m_Lowerer;
+    Zenith::CodeGen m_CodeGen;
+    Zenith::State m_State;
 
     bool m_HasAst = false;
     bool m_HasTypedAst = false;
@@ -67,5 +75,5 @@ private:
     Zenith::Ref<const Zenith::Module> m_Module;
 
     bool m_HasVmResult = false;
-    VmStep::ExecResult m_VmResult;
+    VmResult m_VmResult;
 };

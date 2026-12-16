@@ -92,7 +92,7 @@ namespace Zenith {
         uint32_t start_token, end_token;
         union Data
         {
-            int64_t  i64;
+            uint64_t u64;
             double   f64;
             uint32_t child;
 
@@ -191,7 +191,8 @@ namespace Zenith {
         {
             case NodeType::BlockExpr:
             case NodeType::IfExpr:
-            case NodeType::ForExpr:     return true;
+            case NodeType::ForExpr:
+            case NodeType::ForInExpr:   return true;
             default:                    return false;
         }
     }

@@ -12,6 +12,7 @@ from .testcase import (
     ErrorInfo,
     TestCase,
     build_updated_content,
+    format_sexpr,
     format_vm_result,
     normalize_newlines,
     render_errors,
@@ -204,7 +205,7 @@ def run_test_case(
                     res.status = "ERROR"
                     res.fatal_error = str(insp.get("fatal", "INSPECT ast failed"))
                     break
-                res.outputs[EXPECTED_AST_MARKER] = str(insp.get("data", ""))
+                res.outputs[EXPECTED_AST_MARKER] = format_sexpr(str(insp.get("data", "")))
                 res.timings_us.append(("Dump", int(insp.get("us", 0))))
                 if want_ast_update:
                     update_markers.add(EXPECTED_AST_MARKER)
@@ -215,7 +216,7 @@ def run_test_case(
                     res.status = "ERROR"
                     res.fatal_error = str(insp.get("fatal", "INSPECT types failed"))
                     break
-                res.outputs[EXPECTED_TYPES_MARKER] = str(insp.get("data", ""))
+                res.outputs[EXPECTED_TYPES_MARKER] = format_sexpr(str(insp.get("data", "")))
                 res.timings_us.append(("Dump", int(insp.get("us", 0))))
                 if want_types_update:
                     update_markers.add(EXPECTED_TYPES_MARKER)

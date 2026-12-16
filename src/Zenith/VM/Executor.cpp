@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <type_traits>
 #include <utility>
 
 #define ZN_NARGS_IMPL(_1, _2, _3, _4, N, ...) N
@@ -38,6 +39,40 @@ namespace Zenith
 
     namespace
     {
+
+        template<typename IntT, typename FloatT>
+        inline IntT FloatToIntSat(FloatT val) noexcept
+        {
+            if (val != val) return IntT(0); // NaN -> 0
+
+            constexpr FloatT lo = []() constexpr -> FloatT {
+                if constexpr (std::is_unsigned_v<IntT>) return FloatT(0);
+                else if constexpr (sizeof(IntT) == 1)   return -static_cast<FloatT>(0x1p7);
+                else if constexpr (sizeof(IntT) == 2)   return -static_cast<FloatT>(0x1p15);
+                else if constexpr (sizeof(IntT) == 4)   return -static_cast<FloatT>(0x1p31);
+                else                                    return -static_cast<FloatT>(0x1p63);
+            }();
+            constexpr FloatT hi = []() constexpr -> FloatT {
+                if constexpr (std::is_unsigned_v<IntT>)
+                {
+                    if constexpr (sizeof(IntT) == 1)      return static_cast<FloatT>(0x1p8);
+                    else if constexpr (sizeof(IntT) == 2) return static_cast<FloatT>(0x1p16);
+                    else if constexpr (sizeof(IntT) == 4) return static_cast<FloatT>(0x1p32);
+                    else                                  return static_cast<FloatT>(0x1p64);
+                }
+                else
+                {
+                    if constexpr (sizeof(IntT) == 1)      return static_cast<FloatT>(0x1p7);
+                    else if constexpr (sizeof(IntT) == 2) return static_cast<FloatT>(0x1p15);
+                    else if constexpr (sizeof(IntT) == 4) return static_cast<FloatT>(0x1p31);
+                    else                                  return static_cast<FloatT>(0x1p63);
+                }
+            }();
+
+            if (val <= lo) return std::numeric_limits<IntT>::min();
+            if (val >= hi) return std::numeric_limits<IntT>::max();
+            return static_cast<IntT>(val);
+        }
 
         inline void ApplyCast(Value& dst, const Value& src, CastKind kind) noexcept
         {
@@ -85,29 +120,53 @@ namespace Zenith
             case CastKind::U64ToF64:
                 dst.SetAs<Type::F64>(static_cast<double>(src.GetAs<Type::U64>()));
                 break;
+            case CastKind::F32ToI8:
+                dst.SetAs<Type::I32>(static_cast<int32_t>(FloatToIntSat<int8_t>(src.GetAs<Type::F32>())));
+                break;
+            case CastKind::F32ToU8:
+                dst.SetAs<Type::U32>(static_cast<uint32_t>(FloatToIntSat<uint8_t>(src.GetAs<Type::F32>())));
+                break;
+            case CastKind::F32ToI16:
+                dst.SetAs<Type::I32>(static_cast<int32_t>(FloatToIntSat<int16_t>(src.GetAs<Type::F32>())));
+                break;
+            case CastKind::F32ToU16:
+                dst.SetAs<Type::U32>(static_cast<uint32_t>(FloatToIntSat<uint16_t>(src.GetAs<Type::F32>())));
+                break;
             case CastKind::F32ToI32:
-                dst.SetAs<Type::I32>(static_cast<int32_t>(src.GetAs<Type::F32>()));
+                dst.SetAs<Type::I32>(FloatToIntSat<int32_t>(src.GetAs<Type::F32>()));
                 break;
             case CastKind::F32ToU32:
-                dst.SetAs<Type::U32>(static_cast<uint32_t>(src.GetAs<Type::F32>()));
+                dst.SetAs<Type::U32>(FloatToIntSat<uint32_t>(src.GetAs<Type::F32>()));
                 break;
             case CastKind::F32ToI64:
-                dst.SetAs<Type::I64>(static_cast<int64_t>(src.GetAs<Type::F32>()));
+                dst.SetAs<Type::I64>(FloatToIntSat<int64_t>(src.GetAs<Type::F32>()));
                 break;
             case CastKind::F32ToU64:
-                dst.SetAs<Type::U64>(static_cast<uint64_t>(src.GetAs<Type::F32>()));
+                dst.SetAs<Type::U64>(FloatToIntSat<uint64_t>(src.GetAs<Type::F32>()));
+                break;
+            case CastKind::F64ToI8:
+                dst.SetAs<Type::I32>(static_cast<int32_t>(FloatToIntSat<int8_t>(src.GetAs<Type::F64>())));
+                break;
+            case CastKind::F64ToU8:
+                dst.SetAs<Type::U32>(static_cast<uint32_t>(FloatToIntSat<uint8_t>(src.GetAs<Type::F64>())));
+                break;
+            case CastKind::F64ToI16:
+                dst.SetAs<Type::I32>(static_cast<int32_t>(FloatToIntSat<int16_t>(src.GetAs<Type::F64>())));
+                break;
+            case CastKind::F64ToU16:
+                dst.SetAs<Type::U32>(static_cast<uint32_t>(FloatToIntSat<uint16_t>(src.GetAs<Type::F64>())));
                 break;
             case CastKind::F64ToI32:
-                dst.SetAs<Type::I32>(static_cast<int32_t>(src.GetAs<Type::F64>()));
+                dst.SetAs<Type::I32>(FloatToIntSat<int32_t>(src.GetAs<Type::F64>()));
                 break;
             case CastKind::F64ToU32:
-                dst.SetAs<Type::U32>(static_cast<uint32_t>(src.GetAs<Type::F64>()));
+                dst.SetAs<Type::U32>(FloatToIntSat<uint32_t>(src.GetAs<Type::F64>()));
                 break;
             case CastKind::F64ToI64:
-                dst.SetAs<Type::I64>(static_cast<int64_t>(src.GetAs<Type::F64>()));
+                dst.SetAs<Type::I64>(FloatToIntSat<int64_t>(src.GetAs<Type::F64>()));
                 break;
             case CastKind::F64ToU64:
-                dst.SetAs<Type::U64>(static_cast<uint64_t>(src.GetAs<Type::F64>()));
+                dst.SetAs<Type::U64>(FloatToIntSat<uint64_t>(src.GetAs<Type::F64>()));
                 break;
             case CastKind::F32ToF64:
                 dst.SetAs<Type::F64>(static_cast<double>(src.GetAs<Type::F32>()));
@@ -221,7 +280,7 @@ namespace Zenith
         else if constexpr (op == Opcode::LoadImm)
         {
             ZN_EXTRACT(iAsBx, a, sbx);
-            regs[a].i64 = static_cast<int64_t>(sbx);
+            regs[a].SetAs<Type::I64>(static_cast<int64_t>(sbx));
         }
         else if constexpr (op == Opcode::Mov)
         {
@@ -274,6 +333,18 @@ namespace Zenith
                 ZN_TRAP(RuntimeErrorCode::IntegerOverflow);
             regs[a].SetAs<ty>(lhs / rhs);
         }
+        else if constexpr (op == Opcode::DivS8 || op == Opcode::DivS16)
+        {
+            ZN_EXTRACT(iABC, a, b, c);
+            using NarrowT = std::conditional_t<op == Opcode::DivS8, int8_t, int16_t>;
+            int32_t lhs = static_cast<NarrowT>(regs[b].GetAs<Type::I32>());
+            int32_t rhs = static_cast<NarrowT>(regs[c].GetAs<Type::I32>());
+            if (rhs == 0) [[unlikely]]
+                ZN_TRAP(RuntimeErrorCode::DivisionByZero);
+            if (lhs == std::numeric_limits<NarrowT>::min() && rhs == -1) [[unlikely]]
+                ZN_TRAP(RuntimeErrorCode::IntegerOverflow);
+            regs[a].SetAs<Type::I32>(lhs / rhs);
+        }
         else if constexpr (op == Opcode::DivU)
         {
             ZN_EXTRACT(iABC, a, b, c);
@@ -292,6 +363,18 @@ namespace Zenith
             if (lhs == std::numeric_limits<decltype(lhs)>::min() && rhs == -1) [[unlikely]]
                 ZN_TRAP(RuntimeErrorCode::IntegerOverflow);
             regs[a].SetAs<ty>(lhs % rhs);
+        }
+        else if constexpr (op == Opcode::RemS8 || op == Opcode::RemS16)
+        {
+            ZN_EXTRACT(iABC, a, b, c);
+            using NarrowT = std::conditional_t<op == Opcode::RemS8, int8_t, int16_t>;
+            int32_t lhs = static_cast<NarrowT>(regs[b].GetAs<Type::I32>());
+            int32_t rhs = static_cast<NarrowT>(regs[c].GetAs<Type::I32>());
+            if (rhs == 0) [[unlikely]]
+                ZN_TRAP(RuntimeErrorCode::DivisionByZero);
+            if (lhs == std::numeric_limits<NarrowT>::min() && rhs == -1) [[unlikely]]
+                ZN_TRAP(RuntimeErrorCode::IntegerOverflow);
+            regs[a].SetAs<Type::I32>(lhs % rhs);
         }
         else if constexpr (op == Opcode::RemU)
         {

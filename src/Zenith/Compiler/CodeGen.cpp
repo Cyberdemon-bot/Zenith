@@ -183,12 +183,27 @@ namespace Zenith {
 
     size_t CodeGen::FindContinue(uint32_t label) const
     {
-        std::string_view name = (label == ERROR_NODE) ? "" : GetName(label);
+        if (label == ERROR_NODE)
+        {
+            for (size_t i = m_Scopes.size(); i > 0; --i)
+            {
+                const size_t idx = i - 1;
+                if (m_Scopes[idx].is_loop) return idx;
+            }
+            ZN_CORE_ASSERT(false, "Cannot find valid continue target");
+            return m_Scopes.size();
+        }
+
+        std::string_view name = GetName(label);
         for (size_t i = m_Scopes.size(); i > 0; --i)
         {
             const size_t idx = i - 1;
             const auto& scope = m_Scopes[idx];
-            if (scope.is_loop && (label == ERROR_NODE || scope.label == name)) return idx;
+            if (scope.label == name)
+            {
+                ZN_CORE_ASSERT(scope.is_loop, "Continue target is not a loop");
+                return idx;
+            }
         }
         ZN_CORE_ASSERT(false, "Cannot find valid continue target");
         return m_Scopes.size();
@@ -216,7 +231,7 @@ namespace Zenith {
         if (auto it = m_ConstCache.find(val.u64); it != m_ConstCache.end()) idx = it->second;
         else
         {
-            if (m_Builder.GetConstSize() >= MAX_Bx)
+            if (m_Builder.GetConstSize() > MAX_Bx)
             {
                 AddError(node, DiagType::ConstantPoolOverflow);
                 return;
@@ -229,14 +244,15 @@ namespace Zenith {
                 Opcode::LoadConst, dst, idx));
     }
 
-    void CodeGen::EmitIntConst(uint8_t dst, int64_t val, CTType type, uint32_t node)
+    void CodeGen::EmitIntConst(uint8_t dst, uint64_t bits, CTType type, uint32_t node)
     {
-        const bool fits_i16 = (val >= -32768 && val <= 32767);
-        if ((type == CTType::I64() && fits_i16) || (val >= 0 && val <= 32767))
+        const int64_t sval = static_cast<int64_t>(bits);
+        const bool fits_i16 = (sval >= -32768 && sval <= 32767);
+        if ((type == CTType::I64() && fits_i16) || (bits <= 32767ull))
         {
             m_Builder.CommitInstruction(
                 Instruction::Make<Format::iAsBx>(
-                    Opcode::LoadImm, dst, static_cast<int16_t>(val)));
+                    Opcode::LoadImm, dst, static_cast<int16_t>(bits)));
             return;
         }
 
@@ -245,12 +261,12 @@ namespace Zenith {
         {
             case CTType::Kind::I8:
             case CTType::Kind::I16:
-            case CTType::Kind::I32: v.SetAs<Type::I32>(static_cast<int32_t>(val)); break;
+            case CTType::Kind::I32: v.SetAs<Type::I32>(static_cast<int32_t>(bits)); break;
             case CTType::Kind::U8:
             case CTType::Kind::U16:
-            case CTType::Kind::U32: v.SetAs<Type::U32>(static_cast<uint32_t>(val)); break;
-            case CTType::Kind::I64: v.SetAs<Type::I64>(val); break;
-            case CTType::Kind::U64: v.SetAs<Type::U64>(static_cast<uint64_t>(val)); break;
+            case CTType::Kind::U32: v.SetAs<Type::U32>(static_cast<uint32_t>(bits)); break;
+            case CTType::Kind::I64: v.SetAs<Type::I64>(sval); break;
+            case CTType::Kind::U64: v.SetAs<Type::U64>(bits); break;
             default: ZN_CORE_ASSERT(false, "Unexpected integer constant type"); break;
         }
         EmitLoadConst(dst, v, node);

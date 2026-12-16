@@ -6,6 +6,7 @@
 #include "Zenith/Compiler/Node.h"
 #include "Zenith/Compiler/TypeChecker.h"
 
+#include <algorithm>
 #include <string>
 #include <string_view>
 
@@ -31,6 +32,7 @@ namespace Zenith {
 
             m_Solver.Reset(&m_Types);
             m_Targets.clear();
+            m_PendingNodes.clear();
 
             const auto& sign = m_Ast.nodes[decl.data.func_decl.sign];
             m_CurrentFunc = { .ret_type = func.ret_type, .reachable = true };
@@ -41,9 +43,16 @@ namespace Zenith {
             {
                 const uint32_t param_idx = ListItem(sign.data.func_sign.params, j);
                 const auto& param = m_Ast.nodes[param_idx].data.param;
-                std::string_view param_name = GetName(param.name);
                 CTType param_type = func.params[j];
 
+                if (m_Ast.nodes[param.name].type == NodeType::Wildcard)
+                {
+                    SetNodeType(param_idx, param_type);
+                    SetNodeType(param.name, param_type);
+                    continue;
+                }
+
+                std::string_view param_name = GetName(param.name);
                 if (!AddSymbol({
                     .name = param_name,
                     .depth = m_CurrentDepth,
@@ -72,7 +81,9 @@ namespace Zenith {
                 m_Errors.Push(std::move(d));
             });
 
-            for (uint32_t idx = 1; idx < m_NodeTypes.size(); ++idx)
+            std::sort(m_PendingNodes.begin(), m_PendingNodes.end());
+            m_PendingNodes.erase(std::unique(m_PendingNodes.begin(), m_PendingNodes.end()), m_PendingNodes.end());
+            for (uint32_t idx : m_PendingNodes)
             {
                 if (!m_NodeTypes[idx].IsVar() && !m_NodeTypes[idx].IsTuple()) continue;
                 CTType resolved = m_Solver.Resolve(m_NodeTypes[idx]);
@@ -92,12 +103,12 @@ namespace Zenith {
         return m_Ast;
     }
 
-    CTType TypeChecker::ValidateIntLiteral(uint32_t node, int64_t val, CTType expected, DiagType diag)
+    CTType TypeChecker::ValidateIntLiteral(uint32_t node, uint64_t mag, bool is_neg, CTType expected, DiagType diag)
     {
         if (expected && !expected.IsVar())
         {
             if (!Utils::IsInteger(expected)) return CTType::I64();
-            if (!Utils::CheckIntRange(val, expected))
+            if (!Utils::CheckIntRange(mag, is_neg, expected))
             {
                 AddError(node, { DiagType::LiteralOutOfRange, {}, expected, CTType::I64() });
                 return CTType::Error();
@@ -109,7 +120,7 @@ namespace Zenith {
         m_Solver.Emit({
             .kind = Constraint::Kind::IntLit,
             .lhs = v,
-            .lit = { .i64 = val },
+            .lit = { .int_lit = { mag, is_neg } },
             .diag = { .node = node, .token = m_Ast.nodes[node].start_token, .diag = diag }
         });
         return v;
@@ -122,7 +133,7 @@ namespace Zenith {
         CTType actual = CTType::Error();
         switch (n.type)
         {
-            case NodeType::Integer: ACTUAL(ValidateIntLiteral(node, n.data.i64, expected, diag));
+            case NodeType::Integer: ACTUAL(ValidateIntLiteral(node, n.data.u64, false, expected, diag));
             case NodeType::Decimal:
             {
                 if (expected && !expected.IsVar())
@@ -211,7 +222,7 @@ namespace Zenith {
                     opnd_idx != ERROR_NODE && opnd_idx < m_Ast.nodes.size() &&
                     m_Ast.nodes[opnd_idx].type == NodeType::Integer)
                 {
-                    CTType t = ValidateIntLiteral(node, -m_Ast.nodes[opnd_idx].data.i64, expected, diag);
+                    CTType t = ValidateIntLiteral(node, m_Ast.nodes[opnd_idx].data.u64, true, expected, diag);
                     SetNodeType(opnd_idx, t);
                     ACTUAL(t);
                 }
@@ -325,6 +336,7 @@ namespace Zenith {
                     case NodeType::BlockExpr: ACTUAL(CheckBlock(body, expected, name, true));
                     case NodeType::IfExpr:    ACTUAL(CheckIf(body, expected, name));
                     case NodeType::ForExpr:   ACTUAL(CheckFor(body, expected, name));
+                    case NodeType::ForInExpr: COMMIT_ERROR(DiagType::UnsupportedFeature, "for-in loops");
                     default:                  ERROR();
                 }
                 break;
@@ -385,6 +397,7 @@ namespace Zenith {
         for (size_t i = 0; i < stmt_cnt; ++i)
             CheckStmt(ListItem(node, i));
 
+        bool end_reachable = m_CurrentFunc.reachable;
         bool has_break = false;
         if (push_target)
         {
@@ -394,9 +407,9 @@ namespace Zenith {
         }
         PopScope();
 
-        if (push_target && !has_break)
+        if (push_target && (!has_break || end_reachable))
         {
-            if (target_type.IsVar())
+            if (m_Solver.HasUnresolvedVar(target_type))
                 m_Solver.Emit({
                     .kind = Constraint::Kind::Eq,
                     .lhs = target_type,
@@ -404,7 +417,7 @@ namespace Zenith {
                     .diag = {
                         .node = node,
                         .token = m_Ast.nodes[node].start_token,
-                        .diag = DiagType::BreakTypeMismatch
+                        .diag = has_break ? DiagType::BreakTypeMismatch : DiagType::BlockMissingBreak
                     }
                 });
             else if (target_type != CTType::Unit())
@@ -417,7 +430,8 @@ namespace Zenith {
         return SetNodeType(node, target_type);
     }
 
-    CTType TypeChecker::CheckIf(uint32_t node, CTType expected, std::string_view label)
+    CTType TypeChecker::CheckIf(uint32_t node, CTType expected, std::string_view label,
+                                bool inherited_label, bool* out_produced_value)
     {
         if (node == ERROR_NODE || node >= m_Ast.nodes.size()) return CTType::Error();
         if (expected == CTType::Error()) return CTType::Error();
@@ -425,9 +439,31 @@ namespace Zenith {
         const auto& ie = m_Ast.nodes[node].data.if_expr;
         ValidateExpr(ie.cond, CTType::Bool(), DiagType::TypeMismatch);
 
-        bool has_else = (ie.else_branch != ERROR_NODE);
-        bool is_check = (expected != CTType::Unknown());
+        const bool has_else = (ie.else_branch != ERROR_NODE);
+        const bool is_check = (expected != CTType::Unknown());
+        const bool has_label = !label.empty() || inherited_label;
         CTType res_type = has_else ? (is_check ? expected : m_Solver.Fresh()) : CTType::Unit();
+
+        if (!has_else && inherited_label && is_check)
+        {
+            if (m_Solver.HasUnresolvedVar(expected))
+            {
+                m_Solver.Emit({
+                    .kind = Constraint::Kind::Eq,
+                    .lhs = expected,
+                    .rhs = CTType::Unit(),
+                    .diag = {
+                        .node = node,
+                        .token = m_Ast.nodes[node].start_token,
+                        .diag = DiagType::TypeMismatch
+                    }
+                });
+            }
+            else if (expected != CTType::Unit())
+            {
+                AddError(node, { DiagType::TypeMismatch, {}, expected, CTType::Unit() });
+            }
+        }
 
         if (!label.empty())
             PushTarget({
@@ -436,24 +472,101 @@ namespace Zenith {
                 .is_loop = false, .has_break = false
             });
 
-        bool entry_reachable = m_CurrentFunc.reachable;
+        bool produced_value = false;
+        auto check_branch = [&](uint32_t br, bool is_else_branch) -> CTType
+        {
+            const auto& bn = m_Ast.nodes[br];
+            if (bn.type == NodeType::BlockExpr)
+            {
+                CTType bt = CheckBlock(br, CTType::Unit(), "", false);
+                if (m_CurrentFunc.reachable)
+                {
+                    if (m_Solver.HasUnresolvedVar(res_type))
+                    {
+                        m_Solver.Emit({
+                            .kind = Constraint::Kind::Eq,
+                            .lhs = res_type,
+                            .rhs = CTType::Unit(),
+                            .diag = {
+                                .node = br,
+                                .token = bn.start_token,
+                                .diag = DiagType::BreakTypeMismatch
+                            }
+                        });
+                    }
+                    else if (res_type != CTType::Unit() && res_type != CTType::Error())
+                    {
+                        AddError(br, { DiagType::BlockMissingBreak });
+                        return CTType::Error();
+                    }
+                }
+                return bt;
+            }
 
-        CTType then_type = ValidateExpr(ie.then_branch, res_type); 
-        bool then_reachable = m_CurrentFunc.reachable;
+            if (is_else_branch && bn.type == NodeType::IfExpr)
+            {
+                bool inner_produced = false;
+                CTType it = CheckIf(br, res_type, "", has_label, &inner_produced);
+                if (inner_produced) produced_value = true;
+                return it;
+            }
+
+            produced_value = true;
+            return ValidateExpr(br, res_type);
+        };
+
+        const bool entry_reachable = m_CurrentFunc.reachable;
+
+        CTType then_type = check_branch(ie.then_branch, false);
+        const bool then_reachable = m_CurrentFunc.reachable;
 
         bool else_reachable = entry_reachable;
         CTType else_type = CTType::Unit();
         if (has_else)
         {
             m_CurrentFunc.reachable = entry_reachable;
-            else_type = ValidateExpr(ie.else_branch, res_type);
+            else_type = check_branch(ie.else_branch, true);
             else_reachable = m_CurrentFunc.reachable;
         }
 
-        bool broke = !label.empty() ? PopTarget().has_reachable_break : false;
+        bool broke = false;
+        bool has_break = false;
+        if (!label.empty())
+        {
+            auto target = PopTarget();
+            has_break = target.has_break;
+            broke = target.has_reachable_break;
+        }
         m_CurrentFunc.reachable = then_reachable || else_reachable || broke;
 
-        if (then_type == CTType::Error() || else_type == CTType::Error()) return SetNodeType(node, CTType::Error());
+        if (has_break) produced_value = true;
+        if (out_produced_value) *out_produced_value = produced_value;
+
+        if (then_type == CTType::Error() || else_type == CTType::Error())
+            return SetNodeType(node, CTType::Error());
+
+        if (has_else && !inherited_label && !produced_value)
+        {
+            if (m_Solver.HasUnresolvedVar(res_type))
+            {
+                m_Solver.Emit({
+                    .kind = Constraint::Kind::Eq,
+                    .lhs = res_type,
+                    .rhs = CTType::Unit(),
+                    .diag = {
+                        .node = node,
+                        .token = m_Ast.nodes[node].start_token,
+                        .diag = DiagType::BlockMissingBreak
+                    }
+                });
+            }
+            else if (res_type != CTType::Unit() && res_type != CTType::Error())
+            {
+                AddError(node, { DiagType::BlockMissingBreak });
+                return SetNodeType(node, CTType::Error());
+            }
+        }
+
         return SetNodeType(node, res_type);
     }
 
@@ -486,7 +599,7 @@ namespace Zenith {
 
         if (!has_cond && !has_break)
         {
-            if (target_type.IsVar())
+            if (m_Solver.HasUnresolvedVar(target_type))
                 m_Solver.Emit({
                     .kind = Constraint::Kind::Eq,
                     .lhs = target_type,
@@ -553,7 +666,7 @@ namespace Zenith {
                 {
                     const size_t base = m_Scratch.size();
                     for (uint32_t i = 0; i < count; ++i)
-                        m_Scratch.push_back(m_Solver.Fresh());
+                        m_Scratch.push_back(m_Solver.Fresh(true));
                     CTType tuple_var = m_Types.InternTuple({ m_Scratch.data() + base, count });
                     m_Scratch.resize(base);
 
@@ -747,7 +860,7 @@ namespace Zenith {
 
                 if (value != ERROR_NODE)
                     has_err = (ValidateExpr(value, target->expected, DiagType::BreakTypeMismatch) == CTType::Error());
-                else if (target->expected.IsVar())
+                else if (m_Solver.HasUnresolvedVar(target->expected))
                 {
                     m_Solver.Emit({
                         .kind = Constraint::Kind::Eq,

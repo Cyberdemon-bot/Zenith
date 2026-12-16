@@ -114,15 +114,18 @@ namespace Zenith {
         for (uint32_t i = 0; i < func.params.size(); ++i)
         {
             const uint32_t param_node = ListItem(sign.params, i);
-            std::string_view param_name = GetName(GetNode(param_node).data.param.name);
+            const uint32_t name_node = GetNode(param_node).data.param.name;
             uint16_t slots = SlotCount(func.params[i]);
-            m_Context.locals.push_back(LocalVar
+            if (GetNode(name_node).type != NodeType::Wildcard)
             {
-                .name = param_name,
-                .depth = m_Context.depth,
-                .reg = (slots == 0) ? uint8_t(0) : static_cast<uint8_t>(offset),
-                .type = func.params[i],
-            });
+                m_Context.locals.push_back(LocalVar
+                {
+                    .name = GetName(name_node),
+                    .depth = m_Context.depth,
+                    .reg = (slots == 0) ? uint8_t(0) : static_cast<uint8_t>(offset),
+                    .type = func.params[i],
+                });
+            }
             offset += slots;
         }
         m_Context.local_top = m_Context.reg_top = param_slots;
@@ -251,7 +254,25 @@ namespace Zenith {
                     if (m_Func.failed) return;
                     EmitBinaryOp(as.op, var->type, var->reg, var->reg, rhs);
                 }
-                else CompileExpr(as.value, (SlotCount(var->type) == 0) ? uint8_t(0) : var->reg);
+                else
+                {
+                    const uint16_t slots = SlotCount(var->type);
+                    if (slots == 0)
+                        CompileExpr(as.value, 0);
+                    else if (!IsDirectAssignSafe(as.value))
+                    {
+                        TempGuard guard(m_Context.reg_top);
+                        uint8_t tmp = AllocTemp(as.value, slots);
+                        if (m_Func.failed) return;
+                        CompileExpr(as.value, tmp);
+                        if (m_Func.failed) return;
+                        EmitCopy(var->reg, tmp, slots);
+                    }
+                    else
+                    {
+                        CompileExpr(as.value, var->reg);
+                    }
+                }
                 break;
             }
             case NodeType::ReturnStmt:
@@ -437,7 +458,7 @@ namespace Zenith {
             {
                 m_Builder.CommitInstruction(
                     Instruction::Make<Format::iAsBx>(
-                        Opcode::LoadImm, dst, static_cast<int16_t>(n.data.i64 ? 1 : 0)));
+                        Opcode::LoadImm, dst, static_cast<int16_t>(n.data.u64 ? 1 : 0)));
                 break;
             }
             case NodeType::Identifier:
@@ -449,7 +470,7 @@ namespace Zenith {
             }
             case NodeType::Tuple: CompileTuple(node, dst); break;
             case NodeType::Decimal:    EmitFloatConst(dst, n.data.f64, TypeOf(node), node); break;
-            case NodeType::Integer:    EmitIntConst(dst, n.data.i64, TypeOf(node), node); break;
+            case NodeType::Integer:    EmitIntConst(dst, n.data.u64, TypeOf(node), node); break;
             case NodeType::ParenExpr:  CompileExpr(n.data.child, dst); break;
             case NodeType::BinaryExpr: CompileBinary(node, dst); break;
             case NodeType::UnaryExpr:  CompileUnary(node, dst); break;
@@ -531,6 +552,26 @@ namespace Zenith {
                     Opcode::Cast, dst, dst, static_cast<uint8_t>(CastKind::ToBool)));
             return;
         }
+        if (Utils::IsFloat(src_ct))
+        {
+            const bool is_f32 = (src_ct == CTType::F32());
+            std::optional<CastKind> narrow;
+            switch (dst_ct.kind)
+            {
+                case CTType::Kind::I8:  narrow = is_f32 ? CastKind::F32ToI8  : CastKind::F64ToI8;  break;
+                case CTType::Kind::U8:  narrow = is_f32 ? CastKind::F32ToU8  : CastKind::F64ToU8;  break;
+                case CTType::Kind::I16: narrow = is_f32 ? CastKind::F32ToI16 : CastKind::F64ToI16; break;
+                case CTType::Kind::U16: narrow = is_f32 ? CastKind::F32ToU16 : CastKind::F64ToU16; break;
+                default: break;
+            }
+            if (narrow)
+            {
+                m_Builder.CommitInstruction(
+                    Instruction::Make<Format::iABC>(
+                        Opcode::Cast, dst, dst, static_cast<uint8_t>(*narrow)));
+                return;
+            }
+        }
         if (auto kind = FindNumericCast(ToVMType(src_ct), ToVMType(dst_ct)))
             m_Builder.CommitInstruction(
                 Instruction::Make<Format::iABC>(
@@ -553,7 +594,7 @@ namespace Zenith {
         const uint16_t window_size = std::max(total_arg_slots, ret_slots);
 
         const uint16_t base = m_Context.reg_top;
-        if (static_cast<uint32_t>(base) + window_size > INVALID_REG)
+        if (base >= INVALID_REG || static_cast<uint32_t>(base) + window_size > INVALID_REG)
         {
             AddError(node, DiagType::RegisterOverflow);
             return;
@@ -584,18 +625,11 @@ namespace Zenith {
     {
         ZN_CORE_ASSERT(LoweringOf(node) == LoweringKind::Intrinsic, "Unexpected lowering for unary");
         const auto& un = GetNode(node).data.unary;
-        if (un.op == Operator::Neg)
+        if (un.op == Operator::Neg && GetNode(un.operand).type == NodeType::Integer)
         {
-            uint32_t opnd = un.operand;
-            while (GetNode(opnd).type == NodeType::ParenExpr)
-                opnd = GetNode(opnd).data.child;
-
-            if (GetNode(opnd).type == NodeType::Integer)
-            {
-                int64_t neg = static_cast<int64_t>(0ull - static_cast<uint64_t>(GetNode(opnd).data.i64));
-                EmitIntConst(dst, neg, TypeOf(node), node);
-                return;
-            }
+            uint64_t neg = 0ull - GetNode(un.operand).data.u64;
+            EmitIntConst(dst, neg, TypeOf(node), node);
+            return;
         }
 
         CompileExpr(un.operand, dst);
@@ -625,6 +659,19 @@ namespace Zenith {
 
     void CodeGen::EmitBinaryOp(Operator op, CTType op_ct, uint8_t dst, uint8_t lhs, uint8_t rhs)
     {
+        if (op == Operator::Div && (op_ct == CTType::I8() || op_ct == CTType::I16()))
+        {
+            Opcode narrow_op = (op_ct == CTType::I8()) ? Opcode::DivS8 : Opcode::DivS16;
+            m_Builder.CommitInstruction(Instruction::Make<Format::iABC>(narrow_op, dst, lhs, rhs));
+            return;
+        }
+        if (op == Operator::Mod && (op_ct == CTType::I8() || op_ct == CTType::I16()))
+        {
+            Opcode narrow_op = (op_ct == CTType::I8()) ? Opcode::RemS8 : Opcode::RemS16;
+            m_Builder.CommitInstruction(Instruction::Make<Format::iABC>(narrow_op, dst, lhs, rhs));
+            return;
+        }
+
         Type vm_ty = ToVMType(op_ct);
         Opcode vm_op = Opcode::Add;
         bool is_arith = true;
@@ -738,7 +785,7 @@ namespace Zenith {
             case LoweringKind::StructuralEq:
             {
                 TempGuard guard(m_Context.reg_top);
-                uint8_t lhs = CompileOperand(bin.lhs);
+                uint8_t lhs = CompileLhsOperand(bin.lhs, bin.rhs);
                 uint8_t rhs = CompileOperand(bin.rhs);
                 if (m_Func.failed) return;
 
@@ -748,7 +795,7 @@ namespace Zenith {
             case LoweringKind::Intrinsic:
             {
                 TempGuard guard(m_Context.reg_top);
-                uint8_t lhs = CompileOperand(bin.lhs);
+                uint8_t lhs = CompileLhsOperand(bin.lhs, bin.rhs);
                 uint8_t rhs = CompileOperand(bin.rhs);
                 if (m_Func.failed) return;
 
@@ -780,6 +827,133 @@ namespace Zenith {
 
         CompileExpr(expr, temp);
         return temp;
+    }
+
+    bool CodeGen::MayMutateVar(uint32_t node, std::string_view name) const
+    {
+        if (node == ERROR_NODE || node >= m_Ast.nodes.size()) return false;
+        const auto& n = GetNode(node);
+        switch (n.type)
+        {
+            case NodeType::AssignStmt:
+            {
+                const auto& as = n.data.assign;
+                if (GetNode(as.target).type != NodeType::Identifier || GetName(as.target) == name)
+                    return true;
+                return MayMutateVar(as.value, name);
+            }
+            case NodeType::ParenExpr:
+            case NodeType::DerefExpr:
+            case NodeType::ExprStmt:
+            case NodeType::ReturnStmt:
+                return MayMutateVar(n.data.child, name);
+            case NodeType::UnaryExpr:
+                return MayMutateVar(n.data.unary.operand, name);
+            case NodeType::CastExpr:
+                return MayMutateVar(n.data.cast.expr, name);
+            case NodeType::BorrowExpr:
+                return MayMutateVar(n.data.borrow.operand, name);
+            case NodeType::BinaryExpr:
+                return MayMutateVar(n.data.binary.lhs, name) || MayMutateVar(n.data.binary.rhs, name);
+            case NodeType::CallExpr:
+                return MayMutateVar(n.data.call.callee, name) || MayMutateVar(n.data.call.args, name);
+            case NodeType::FieldAccess:
+                return MayMutateVar(n.data.access.target, name);
+            case NodeType::IndexExpr:
+                return MayMutateVar(n.data.access.target, name) || MayMutateVar(n.data.access.member, name);
+            case NodeType::WhereExpr:
+                return MayMutateVar(n.data.where_expr.bindings, name) || MayMutateVar(n.data.where_expr.expr, name);
+            case NodeType::Binding:
+                return MayMutateVar(n.data.binding.value, name);
+            case NodeType::IfExpr:
+                return MayMutateVar(n.data.if_expr.cond, name)
+                    || MayMutateVar(n.data.if_expr.then_branch, name)
+                    || MayMutateVar(n.data.if_expr.else_branch, name);
+            case NodeType::ForExpr:
+                return MayMutateVar(n.data.for_expr.cond, name) || MayMutateVar(n.data.for_expr.body, name);
+            case NodeType::ForInExpr:
+                return MayMutateVar(n.data.for_in.iterable, name) || MayMutateVar(n.data.for_in.body, name);
+            case NodeType::LabeledExpr:
+                return MayMutateVar(n.data.labeled.body, name);
+            case NodeType::LetStmt:
+                return MayMutateVar(n.data.let.value, name);
+            case NodeType::BreakStmt:
+                return MayMutateVar(n.data.break_stmt.value, name);
+            case NodeType::FieldInit:
+                return MayMutateVar(n.data.field_init.value, name);
+            case NodeType::StructInit:
+                return MayMutateVar(n.data.struct_init.fields, name);
+            case NodeType::NewExpr:
+                return MayMutateVar(n.data.new_expr.args, name);
+            case NodeType::ArgList:
+            case NodeType::Tuple:
+            case NodeType::BlockExpr:
+            case NodeType::BindingList:
+            case NodeType::FieldInitList:
+            {
+                const uint32_t count = ListCount(node);
+                for (uint32_t i = 0; i < count; ++i)
+                    if (MayMutateVar(ListItem(node, i), name))
+                        return true;
+                return false;
+            }
+            default:
+                return false;
+        }
+    }
+
+    bool CodeGen::IsDirectAssignSafe(uint32_t expr) const
+    {
+        while (expr != ERROR_NODE && expr < m_Ast.nodes.size() &&
+               GetNode(expr).type == NodeType::ParenExpr)
+        {
+            expr = GetNode(expr).data.child;
+        }
+        if (expr == ERROR_NODE || expr >= m_Ast.nodes.size()) return false;
+
+        const auto& n = GetNode(expr);
+        switch (n.type)
+        {
+            case NodeType::Bool:
+            case NodeType::Integer:
+            case NodeType::Decimal:
+            case NodeType::Identifier:
+            case NodeType::CallExpr:
+                return true;
+            case NodeType::BinaryExpr:
+                return LoweringOf(expr) != LoweringKind::ShortCircuit;
+            case NodeType::UnaryExpr:
+                return IsDirectAssignSafe(n.data.unary.operand);
+            case NodeType::CastExpr:
+                return IsDirectAssignSafe(n.data.cast.expr);
+            default:
+                return false;
+        }
+    }
+
+    uint8_t CodeGen::CompileLhsOperand(uint32_t lhs_expr, uint32_t rhs_expr)
+    {
+        if (m_Func.failed) return INVALID_REG;
+
+        while (GetNode(lhs_expr).type == NodeType::ParenExpr)
+            lhs_expr = GetNode(lhs_expr).data.child;
+
+        if (GetNode(lhs_expr).type == NodeType::Identifier)
+        {
+            const auto* var = FindLocal(GetName(lhs_expr));
+            ZN_CORE_ASSERT(var != nullptr, "Undefined local variable");
+            const uint16_t slots = SlotCount(var->type);
+            if (slots > 0 && MayMutateVar(rhs_expr, var->name))
+            {
+                uint8_t tmp = AllocTemp(lhs_expr, slots);
+                if (tmp == INVALID_REG) return INVALID_REG;
+                EmitCopy(tmp, var->reg, slots);
+                return tmp;
+            }
+            return var->reg;
+        }
+
+        return CompileOperand(lhs_expr);
     }
 
 }

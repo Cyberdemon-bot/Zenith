@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <limits>
 #include "Zenith/Core/Base.h"
 #include "Zenith/Core/Assert.h"
 #include "Zenith/Compiler/CTType.h"
@@ -70,10 +71,14 @@ namespace Zenith {
                 return 0;
             case CTType::Kind::Tuple:
             {
-                uint16_t total = 0;
+                uint32_t total = 0;
                 for (CTType elem : GetTuple(type))
+                {
                     total += SlotCount(elem);
-                return total;
+                    if (total >= std::numeric_limits<uint16_t>::max())
+                        return std::numeric_limits<uint16_t>::max();
+                }
+                return static_cast<uint16_t>(total);
             }
             default: return 1;
         }

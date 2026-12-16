@@ -1,6 +1,6 @@
 # Zenith Test Infrastructure
 
-**Last updated:** 2026-12-14
+**Last updated:** 2026-12-16
 
 Zenith separates test execution into a zero-dependency C++ **`TestWorker`** binary and a Python **`test/runner/`** orchestrator supporting both a headless CLI (`--no-ui`) and an interactive Textual TUI.
 
@@ -21,12 +21,16 @@ test/runner/ (Python Orchestrator)
   └── __main__.py   Entrypoint & strict CLI argument validation
         │  1-command-1-NDJSON over stdin/stdout (stderr reserved for asserts/crashes)
         ▼
-TestWorker (C++20 binary: test/worker/**.cpp + ZenithCore + ZenithTools)
+TestWorker (C++20 binary: test/worker/*.cpp + ZenithCore + ZenithTools)
   ├── main.cpp      Command loop
-  ├── Session.*     Per-test compilation & VM session state machine
-  ├── JsonWriter.h  Minimal zero-dependency JSON encoder
-  └── Steps/*       Parse, TypeCheck, Lower, CodeGen, Assemble, Execute wrappers
+  ├── Session.*     Direct compilation & VM session state machine (µs timing)
+  └── JsonWriter.h  Minimal zero-dependency JSON encoder
 ```
+
+### Canonical Dumps & Human Formatting
+- `Dumper::DumpAst` emits compact 1-line S-expressions (`INSPECT ast` / `INSPECT types`); `test/runner/testcase.py` (`format_sexpr`) formats them into 2-space indented trees for `.test` snapshots and TUI display.
+- `Disassembler::Disassemble` emits lossless canonical Module ASM (`INSPECT disasm`) that round-trips bit-identically through `Assembler::Assemble`.
+- Standalone human pretty-printer: `python3 scripts/pretty.py [auto|ast|disasm] [file]` formats 1-line AST S-expressions or annotates canonical Module ASM with `[pc]` indices, resolved `-> [target]` jump arrows, and constant previews (`i32`/`i64`/`f32`/`f64`).
 
 ---
 

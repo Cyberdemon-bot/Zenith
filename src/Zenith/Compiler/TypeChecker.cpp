@@ -12,6 +12,8 @@ namespace Zenith {
     {
         if (node == ERROR_NODE || node >= m_Ast.nodes.size()) return CTType::Error();
         m_NodeTypes[node] = type;
+        if (type.IsVar() || type.IsTuple())
+            m_PendingNodes.push_back(node);
         return type;
     }
 
@@ -80,11 +82,19 @@ namespace Zenith {
     {
         if (m_Targets.empty()) return nullptr;
 
-        std::string_view name = (label != ERROR_NODE) ? GetName(label) : "";
+        if (label == ERROR_NODE)
+        {
+            for (auto& target : m_Targets | std::views::reverse)
+                if (target.is_loop) return &target;
+            return nullptr;
+        }
+
+        std::string_view name = GetName(label);
         for (auto& target : m_Targets | std::views::reverse)
-            if (target.is_loop)
-                if (label == ERROR_NODE || target.label == name)
-                    return &target;
+        {
+            if (target.label == name)
+                return target.is_loop ? &target : nullptr;
+        }
         return nullptr;
     }
 
@@ -104,6 +114,7 @@ namespace Zenith {
         m_Targets.clear();
         m_Scratch.clear();
         m_NodeTypes.clear();
+        m_PendingNodes.clear();
     }
 
     CTType TypeChecker::ResolveTypeNode(uint32_t type_node)
@@ -220,7 +231,15 @@ namespace Zenith {
         {
             const uint32_t decl_idx = ListItem(root, i);
             const Node& decl = m_Ast.nodes[decl_idx];
-            if (decl.type != NodeType::FuncDecl) continue;
+            if (decl.type != NodeType::FuncDecl)
+            {
+                std::string_view feat = (decl.type == NodeType::StructDecl)
+                    ? "struct declarations"
+                    : "top-level statements";
+                AddError(decl_idx, { DiagType::UnsupportedFeature, feat });
+                SetNodeType(decl_idx, CTType::Error());
+                continue;
+            }
 
             const uint32_t sign_idx  = decl.data.func_decl.sign;
             const Node& sign_node = m_Ast.nodes[sign_idx];
@@ -241,7 +260,13 @@ namespace Zenith {
 
             const uint32_t p_count = CollectParams(m_Scratch, sign_node.data.func_sign.params);
             const CTType ret_type  = CollectRet(sign_node.data.func_sign.ret_type);
-            ZN_CORE_ASSERT(m_NextProtoId < INVALID_PROTO, "Proto id overflow");
+            if (m_NextProtoId >= INVALID_PROTO)
+            {
+                AddError(sign_idx, { DiagType::ProtoTableOverflow });
+                SetNodeType(decl_idx, CTType::Error());
+                SetNodeType(sign_idx, CTType::Error());
+                continue;
+            }
             const uint16_t protoId = static_cast<uint16_t>(m_NextProtoId++);
 
             SetNodeType(sign_idx, ret_type);

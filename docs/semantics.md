@@ -1,6 +1,6 @@
 # Zenith Language Semantics
 
-**Last updated:** 2026-12-09
+**Last updated:** 2026-12-16
 
 ---
 
@@ -45,8 +45,8 @@ Every feature must work in **3 states**: bytecode-only, native-only, bridged.
   3. **Numeric literal fallback:** Default one unresolved numeric literal at a time (**`i64`** for integers, **`f64`** for floats) and re-run Pass 2 so linked constraints converge before defaulting remaining literals.
   4. Any type variable still unresolved after solving reports `CannotInferType`.
 - **Literal range checking & negative folding:**
-  - Numeric literals are range-checked against their resolved target type (`LiteralOutOfRange`).
-  - Unary `-` applied directly to an integer literal is folded prior to range checking so signed minimum bounds (`-128` for `i8`, `-32768` for `i16`, `-2147483648` for `i32`) are accepted without overflow.
+  - Numeric literals are range-checked against their resolved target type (`LiteralOutOfRange`), supporting unsigned values up to `18446744073709551615` for `u64`.
+  - Unary `-` applied directly to an integer literal is folded prior to range checking so signed minimum bounds (`-128` for `i8`, `-32768` for `i16`, `-2147483648` for `i32`, `-9223372036854775808` for `i64`) are accepted without overflow.
 - **Explicit casts only:** `expr as T` — no implicit widening or narrowing.
 
 ```zenith
@@ -80,9 +80,9 @@ All binary operators require both operands to have the **exact same type** (no i
 **Phase 3 runtime arithmetic & conversion semantics:**
 - **Integer overflow:** Two's complement **wrapping** for `+`, `-`, `*`, and unary `-`.
 - **Small integers (`i8`, `i16`, `u8`, `u16`):** Stored in 32-bit register slots (zero-extended to 64-bit `Value`) and truncated via wrapping `CastKind::TruncI8/I16/U8/U16`.
-- **Division & remainder traps:** Integer division/remainder by `0` traps with `DivisionByZero`; signed `INT_MIN / -1` and `INT_MIN % -1` trap with `IntegerOverflow`.
+- **Division & remainder traps:** Integer division/remainder by `0` traps with `DivisionByZero`; signed `INT_MIN / -1` and `INT_MIN % -1` trap with `IntegerOverflow` uniformly across **all** signed widths (`i8`, `i16`, `i32`, `i64`).
 - **Floating-point comparisons:** Full IEEE-754 `NaN` semantics (backed directly by VM `Eq`, `Ne`, `Lt`, `Le`).
-- **`float as int` edge cases:** Converting `NaN`, `Inf`, or out-of-range floats to integers is **unspecified in Phase 3** (saturating casts planned for a later phase).
+- **`float as int` edge cases:** Deterministic **saturating casts** (`NaN -> 0`, `±Inf` and out-of-range floats clamp to target `[min, max]`, matching Rust `as` / Wasm `trunc_sat`) uniformly across **all** integer widths (`i8`–`i64`, `u8`–`u64`).
 
 ### 2.3 Variables, mutability & scoping
 
@@ -136,12 +136,12 @@ All binary operators require both operands to have the **exact same type** (no i
   2. **Destructuring:** unpacks sub-values according to structure while preserving their original types.
   3. **Binding:** introduces statically typed **value bindings** into the current scope using value semantics (copy/move). Attaching `mut` in `let` turns a binding into a mutable variable (writable storage location).
 - **Irrefutable vs. Refutable:** `let` and `where` accept only *irrefutable patterns* (`IdentPattern`, `Wildcard`, `TuplePattern`) that always match any value of the target type. *Refutable patterns* (literals, enum/struct variants) belong to `match` (Phase 4). Unpacking a non-tuple or wrong-arity tuple with a `TuplePattern` reports `PatternMismatch` (`E0237`).
-- **Wildcard `_`:** Evaluates the RHS completely (preserving side effects), discards the value, introduces no symbol (so `let (_, _) = (1, 2);` is valid), and cannot take `mut`.
+- **Wildcard `_`:** Strictly reserved as a wildcard discard; forbidden as an identifier, type name, declaration name, or assignment target. Permitted in binding patterns (`let _ = ...;`, `let (a, _) = ...;`, `where [_ = ...]`), function parameter discards (`func f(_: i64, _: i64)`), and `for _ in iter`. Evaluates the RHS completely (preserving side effects), discards the value, introduces no symbol, and cannot take `mut`.
 - **Empty tuple `()` vs. Pattern:** `let () = noop();` is rejected by the parser; discard `unit` values with `let _ = noop();` or a bare call statement `noop();`.
 - **Duplicate bindings:** Binding the same identifier more than once in the same pattern (`let (a, a) = (1, 2);`) or the same `where [...]` list (`where [a = 1, a = 2]`) is a compile error (`RedeclaredIdentifier`).
 
 #### `where [...]` Expressions
-- **Syntax:** `expr where [pattern (: type)? = value, ...]` (non-associative; chained `where` requires parentheses).
+- **Syntax:** `expr where [pattern (: type)? = value, ...]` (non-associative and terminal; neither chained `where` nor infix/postfix operators may follow `]` without parentheses, e.g., `(a where [a = 1]) + 2`). Arrow `if` branches parse at `P_WHERE` precedence so `if c => a else => b where [a = 1, b = 2]` scopes `where` over the entire `if` expression (matching `a + b where [...]`).
 - **Semantics:** Introduces a child scope strictly for `expr`, behaving like immutable `let` bindings. Each binding has a single static `CTType` (inferred from RHS or pinned via `: type`), is evaluated once, and forbids `mut`. Because bindings are immutable value bindings, the compiler is free to elide copies (reusing rvalue temp slots or immutable lvalue slots) without changing observable behavior.
 - **Evaluation order & sequential visibility:** Bindings are evaluated left-to-right **before** `expr`; later bindings may reference earlier bindings in the same `[...]` (e.g., `a + b where [a = 1, b = a + 1]`).
 - **Scoping:** Shadowing outer-scope names is allowed (consistent with nested block scopes); duplicate names within the same `where [...]` report `RedeclaredIdentifier`.
@@ -267,11 +267,12 @@ if c { do_something(); }
 
 **Rules:**
 - Condition must have type `bool`.
-- Arrow form's body must be a **single expression** (not a `{ }` block).
+- Arrow form's body must be a **single expression** (an unlabeled `{ }` block directly after `=>` is rejected, while labeled expressions such as `=> 'blk: { ... }` are permitted).
 - When `else` is **present**, both branches must unify to the same type.
+- A labeled `if` (`'f: if ... { break 'f v; } else if ... { ... } else { ... }`) supports breaking with a value from `{ }` branches (as well as mixing `{ }` and `=>` branches); when expecting a non-`unit` type, no `{ }` branch may fall through without `break 'f`.
 - When `else` is **omitted** (in either block or arrow form), the `IfExpr` has type **`unit`**; if the `then` branch produces a non-`unit` type (e.g. `let a = if c => 5;`), the compiler rejects it with `TypeMismatch`.
-- `else if` nests `IfExpr` directly.
-- `else` without `if` or `{ }` → error.
+- `else if` nests `IfExpr` directly (inheriting the enclosing `if` label's non-fallthrough rules).
+- `else` without `if`, `=>`, or `{ }` → error.
 
 ### 4.3 For loops
 
@@ -315,7 +316,7 @@ Any of `BlockExpr`, `IfExpr`, `ForExpr` can be labeled:
 ### 5.1 Register window convention
 
 - **Arguments:** caller places at `regs[a..a+N-1]`, where `N` is the total parameter register slot count (1 slot per scalar, $\sum$ element slots per tuple).
-- **Return values:** callee places at `regs[0..M-1]`, which aliases `caller.regs[a..a+M-1]` via register window overlap (`Return a, count, 0` copies `regs[a..a+count-1]` to `regs[0..count-1]` before popping the frame).
+- **Return values:** callee places at `regs[0..M-1]`, which aliases `caller.regs[a..a+M-1]` via register window overlap (`Ret a` for 0–1 slots or `RetN a, count` for multi-slot returns copies `regs[a..a+count-1]` to `regs[0..count-1]` before popping the frame).
 - **Caller reserves** `max(N, M)` consecutive registers starting at `a`.
 
 ### 5.2 Multi-return (Phase 3.5)
@@ -326,7 +327,7 @@ func divmod(a: i64, b: i64) -> (i64, i64) {
 }
 ```
 
-- Encoded as `Return a, count, 0` where `count` = number of return values (`0` for `unit`, `1` for scalars, `SlotCount(ret_type)` for tuples).
+- Encoded as `Ret a` for `unit`/`1`-slot scalar returns, and `RetN a, count` for multi-slot tuple returns (`count = SlotCount(ret_type)`).
 - Forward-copy safety: `a > 0` implies safe forward iteration.
 
 ### 5.3 All-paths return & Main function
@@ -334,7 +335,7 @@ func divmod(a: i64, b: i64) -> (i64, i64) {
 - **All-paths return (Phase 3.5):** Every function with a non-`unit` return type must return (or diverge via an unbreakable `for {}`) on all reachable control-flow paths (`MissingReturn`). Verified in `TypeChecker` via a single-pass `reachable` state machine.
 - Every program **must define `func main`** (`MissingMainFunction`).
 - **Valid signature:** 0 parameters, return type must be **`unit`** or **`i64`** (`InvalidMainSignature`).
-- `Return` executed in the outermost frame (`frame_depth == 1`) halts execution cleanly while keeping the main frame alive for return-value inspection at `R[0]` (`Halt` is also supported).
+- `Ret`/`RetN` executed in the outermost frame (`frame_depth == 1`) halts execution cleanly while keeping the main frame alive for return-value inspection at `R[0]` (`Halt` is also supported).
 
 ---
 
@@ -471,18 +472,18 @@ Not emitted in the current 24-byte `Proto`. Planned for Phase 3.5 / 4+ debugging
 
 - Register-based Three-Address Code (TAC), **not SSA** (registers can be reassigned).
 - 32-bit instruction: 8-bit dispatch slot (`0..255`), 24-bit operands (`iNone`, `iABC`, `iABx`, `iAsBx`, `iAx`).
-- **58 / 256 dispatch slots** currently used across **25 opcodes** (see [vm.md](vm.md) for the full ISA spec):
+- **63 / 256 dispatch slots** currently used across **30 opcodes** (see [vm.md](vm.md) for the full ISA spec):
   - **Slot Aliasing:** `I32→U32`, `I64→U64`, `REF→U64` on `Add`, `Sub`, `Mul`, `Eq`, `Ne`.
-  - **Signed/Unsigned split:** `DivS`/`DivU`, `RemS`/`RemU`, `Lt`, `Le` (`Neg` supports signed integer `I32`/`I64` and float `F32`/`F64` only).
+  - **Signed/Unsigned split:** `DivS`/`DivS8`/`DivS16`/`DivU`, `RemS`/`RemS8`/`RemS16`/`RemU`, `Lt`, `Le` (`Neg` supports signed integer `I32`/`I64` and float `F32`/`F64` only).
   - **Floating-point:** `Div` (`F32`, `F64`), plus `F32`/`F64` variants on `Add`/`Sub`/`Mul`/`Neg`/`Eq`/`Ne`/`Lt`/`Le`.
   - **Multi-slot register copy:** `Opcode::MovN` (`iABC`) performs overlap-safe directional copy of `c` consecutive slots (`regs[b..b+c-1] -> regs[a..a+c-1]`).
-  - **Type conversions:** single-slot `Opcode::Cast` (`iABC`) with 25 `CastKind` sub-opcodes.
+  - **Type conversions:** single-slot `Opcode::Cast` (`iABC`) with 33 `CastKind` sub-opcodes (including saturating `F32/F64 -> I8/U8/I16/U16/I32/U32/I64/U64`).
 - **32-bit zero-extension invariant:** `Value::SetAs<Type::I32/U32/F32>` zero-extends into `u64`. Because `LoadImm` sign-extends `int16_t` into `i64`, `CodeGen` only uses `LoadImm` for `i64` or non-negative `0..32767` values of `<= 32-bit` types (negative `i8`/`i16`/`i32` constants go through `LoadConst`).
 
 ### 9.5 Module & Proto
 
 - **Module** owns frozen bytecode, constant pool buffers, and single-assignment `EntryProto` (`SetEntry`/`GetEntry`/`HasEntry`).
-- **Proto** is pure metadata (24 bytes): code/const offsets & counts, `FirstChild`/`ChildCount`, `NumParams`, `MaxRegs`, `NumReturn`.
+- **Proto** is pure metadata (20 bytes): code/const offsets & counts, `NumParams`, `MaxRegs`, `NumReturn`.
 - **Module is immutable after `Freeze()`** — safe to share across `State` instances and threads.
 
 ---
@@ -519,35 +520,33 @@ On a trap, `Executor::Execute()` halts immediately, returns `false`, and stores 
 | **6** | PGO (`--profile=trace.json`), speculation, `#[native]` JIT | 2 months |
 | **7** | Full JIT (copy-and-patch or template) | 3-6 months |
 
-### Phase 3 scope (strict)
+### Phase 3 / 3.5 implemented scope
 
-**IN:**
-- Types: `i8`, `i16`, `i32`, `i64`, `u8`, `u16`, `u32`, `u64`, `f32`, `f64`, `bool`, unit `()`
-- Expressions: literal, identifier, paren, unary, binary, `as` cast, call, block, if (block & arrow form), for, labeled block/if/for
-- Statements: `let` (typed & untyped, `mut`), `assign` (identifier), `return`, `break`, `continue`, expr-stmt
-- Control: `if` (block & arrow form), `for` (`for cond` / `for {}`), labeled block/`if`/`for`
-- Functions: top-level declaration + single-return call (tuple/multi-return deferred to Phase 3.5)
+**IN (implemented):**
+- Types: `i8`, `i16`, `i32`, `i64`, `u8`, `u16`, `u32`, `u64`, `f32`, `f64`, `bool`, unit `()`, tuples `(T1, T2, ...)`
+- Expressions: literal, identifier, paren, unary, binary (including structural tuple `==`/`!=`), `as` cast, call, tuple, `where [...]`, block, `if` (block, arrow, and labeled forms), `for` (`for cond` / `for {}`), labeled block/`if`/`for`
+- Statements: `let` (irrefutable patterns, typed & untyped, `mut`), `assign` & arithmetic compound assign (`+=`, `-=`, `*=`, `/=`, `%=`), `return`, `break`, `continue`, expr-stmt
+- Functions: top-level declarations, wildcard `_` parameters, single & multi-return (`Ret` / `RetN`), all-paths return check
 
-**OUT (defer):**
-- Struct instantiation, field access
-- Tuple / multi-return
-- Array, `T[n]`
+**OUT (remaining Phase 3.5 / Phase 4+):**
+- Struct instantiation, field access, Frame Arena
+- Array, `T[n]` (syntax under review)
 - String, string literal
-- Dict
+- Dict (syntax under review)
 - Borrow, deref
 - For-in, iterator
-- Match, pattern
+- Match (refutable patterns)
 - Class, `new`
 - Generic, trait, dyn
 - Unsafe block, placement new
 - GC
 - Native marking & JIT
 
-**Success criteria:**
-- 4 benchmark programs compile and run correctly: `fib(n)`, `gcd(a, b)`, `prime_counting(n)`, `factorial(n)`
-- Disassemble round-trip: compile → disassemble → assemble → run produces identical results
-- Type/control errors detected at compile time (mixed `break`, non-`unit` `if` without `else`, `break value` in `for cond`, literal out-of-range, invalid casts)
-- Runtime traps caught cleanly (`DivisionByZero`, `IntegerOverflow`, stack overflow)
+**Verified criteria:**
+- Benchmark programs compile and run correctly: `fib(n)`, `gcd(a, b)`, `prime_counting(n)`, `factorial(n)`, matrix power
+- Bit-exact Disassembler → Assembler round-trip via Canonical Module ASM (`compile → disassemble → assemble → disassemble & run`)
+- Type/control errors detected at compile time (mixed `break`, non-`unit` `if` without `else`, `break value` in `for cond`, literal out-of-range, invalid casts, strict `_` wildcard)
+- Runtime traps caught cleanly (`DivisionByZero`, `IntegerOverflow` across `i8`–`i64`, stack overflow)
 
 ---
 

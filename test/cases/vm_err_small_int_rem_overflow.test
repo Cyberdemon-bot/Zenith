@@ -1,0 +1,13 @@
+// === INPUT: ASM ===
+.proto 0 entry
+.params 0
+.returns 1
+.regs 3
+.const I32 -32768
+LoadConst R0, K0
+LoadImm R1, -1
+RemS16 R2, R0, R1
+Ret R2
+
+// === EXPECTED VM ===
+TRAP: Signed integer division overflow at Proto#0[2]

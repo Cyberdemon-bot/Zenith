@@ -21,8 +21,6 @@ namespace Zenith {
         uint32_t CodeCount   = 0;
         uint32_t ConstOffset = 0;
         uint32_t ConstCount  = 0;
-        uint16_t FirstChild  = 0;
-        uint16_t ChildCount  = 0;
         uint8_t  NumParams   = 0;
         uint8_t  MaxRegs     = 0;
         uint8_t  NumReturn   = 0;
@@ -45,24 +43,16 @@ namespace Zenith {
         uint8_t GetNumReturn() const { return m_NumReturn; }
         uint8_t GetMaxRegs() const { return m_MaxRegs; }
         uint32_t GetCodeSize() const  { return static_cast<uint32_t>(m_Code.size()); }
-        uint16_t GetConstSize() const { return static_cast<uint16_t>(m_Constants.size()); }
-
-        void SetChildren(uint16_t first, uint16_t count)
-        {
-            m_FirstChild = first;
-            m_ChildCount = count;
-        }
+        uint32_t GetConstSize() const { return static_cast<uint32_t>(m_Constants.size()); }
 
         void Clear()
         {
             m_Code.clear(); m_Constants.clear();
-            m_FirstChild = m_ChildCount = 0;
             m_NumParams = m_NumReturn = m_MaxRegs = 0;
         }
     private:
         std::vector<Instruction> m_Code;
         std::vector<Value> m_Constants;
-        uint16_t m_FirstChild = 0, m_ChildCount = 0;
         uint8_t m_NumParams = 0, m_NumReturn = 0, m_MaxRegs = 0;
 
         friend class Module;
@@ -106,7 +96,7 @@ namespace Zenith {
 
         void SetEntry(uint16_t id);
         uint16_t GetEntry() const { return m_EntryProto; }
-        bool HasEntry() const { return m_HasEntry; }
+        bool HasEntry() const noexcept { return m_EntryProto != INVALID_PROTO; }
 
         void Freeze();
         bool IsFrozen() const { return m_Frozen; }
@@ -116,7 +106,6 @@ namespace Zenith {
         std::vector<Value> m_Constants;
         std::vector<Instruction> m_Code;
         uint16_t m_EntryProto = INVALID_PROTO;
-        bool m_HasEntry = false;
         bool m_Frozen = false;
     };
 }

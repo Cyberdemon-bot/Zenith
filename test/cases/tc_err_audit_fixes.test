@@ -1,0 +1,33 @@
+// === INPUT: SOURCE ===
+let top = 1;
+
+func main() {
+    let typed_fallthrough: i64 = 'a: {
+        if false { break 'a 42; }
+    };
+
+    let untyped_fallthrough = 'b: {
+        if false { break 'b 42; }
+    };
+
+    let unit_cast = () as ();
+    let binop_tuple = 1 + (2, 3);
+    let eq_fallthrough = (1, 2) == 'c: {
+        if true { break 'c; }
+        break 'c (1, 2);
+    };
+
+    let i64_overflow: i64 = 9223372036854775808;
+    let i64_underflow: i64 = -9223372036854775809;
+}
+
+// === EXPECTED ERRORS ===
+1:1 Unsupported feature: top-level statements
+4:38 Block does not break with a value of expected type
+12:21 Invalid type cast from 'unit' to 'unit'
+19:29 Literal out of range for 'i64'
+20:30 Literal out of range for 'i64'
+15:19 Break value type mismatch: expected '(i64, i64)', got 'unit'
+9:29 Break value type mismatch: expected 'unit', got 'i64'
+13:23 Type mismatch: expected '(i64, i64)', got 'i64'
+13:23 Invalid operand type '(i64, i64)' for operator '+'

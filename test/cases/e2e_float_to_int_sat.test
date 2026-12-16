@@ -1,0 +1,47 @@
+// === INPUT: SOURCE ===
+func main() -> i64 {
+    let nan64 = 0.0 / 0.0;
+    let pinf64 = 1.0 / 0.0;
+    let ninf64 = -1.0 / 0.0;
+
+    let nan32 = (0.0 as f32) / (0.0 as f32);
+    let pinf32 = (1.0 as f32) / (0.0 as f32);
+    let ninf32 = (-1.0 as f32) / (0.0 as f32);
+
+    let u64_max: u64 = 18446744073709551615;
+    let mut pass: i64 = 0;
+
+    // NaN -> 0
+    if (nan64 as i32) == 0 and (nan64 as u32) == (0 as u32) { pass += 1; }
+    if (nan64 as i64) == 0 and (nan64 as u64) == (0 as u64) { pass += 1; }
+    if (nan32 as i32) == 0 and (nan32 as u32) == (0 as u32) { pass += 1; }
+    if (nan32 as i64) == 0 and (nan32 as u64) == (0 as u64) { pass += 1; }
+
+    // +Inf & huge positive -> MAX
+    if (pinf64 as i32) == (2147483647 as i32) and (1e30 as i32) == (2147483647 as i32) { pass += 1; }
+    if (pinf64 as u32) == (4294967295 as u32) and (1e30 as u32) == (4294967295 as u32) { pass += 1; }
+    if (pinf64 as i64) == 9223372036854775807 and (1e30 as i64) == 9223372036854775807 { pass += 1; }
+    if (pinf64 as u64) == u64_max and (1e30 as u64) == u64_max { pass += 1; }
+
+    if (pinf32 as i32) == (2147483647 as i32) and ((1e30 as f32) as u32) == (4294967295 as u32) { pass += 1; }
+    if (pinf32 as i64) == 9223372036854775807 and (pinf32 as u64) == u64_max { pass += 1; }
+
+    // -Inf & negative -> MIN (signed) or 0 (unsigned)
+    if (ninf64 as i32) == (-2147483648 as i32) and (-1e30 as i32) == (-2147483648 as i32) { pass += 1; }
+    if (ninf64 as u32) == (0 as u32) and (-5.5 as u32) == (0 as u32) { pass += 1; }
+    if (ninf64 as i64) == -9223372036854775808 and (-1e30 as i64) == -9223372036854775808 { pass += 1; }
+    if (ninf64 as u64) == (0 as u64) and (-5.5 as u64) == (0 as u64) { pass += 1; }
+
+    if (ninf32 as i32) == (-2147483648 as i32) and ((-5.5 as f32) as u32) == (0 as u32) { pass += 1; }
+    if (ninf32 as i64) == -9223372036854775808 and ((-5.5 as f32) as u64) == (0 as u64) { pass += 1; }
+
+    // Exact boundary / near-boundary truncation
+    if (2147483647.9 as i32) == (2147483647 as i32) and (-2147483648.0 as i32) == (-2147483648 as i32) { pass += 1; }
+    if ((-2147483648.0 as f32) as i32) == (-2147483648 as i32) and ((4294967295.0 as f32) as u32) == (4294967295 as u32) { pass += 1; }
+    if ((4294967040.0 as f32) as u32) == (4294967040 as u32) { pass += 1; }
+
+    return pass;
+}
+
+// === EXPECTED VM ===
+R0 = 19 (I64)

@@ -1,6 +1,6 @@
 # Zenith Virtual Machine & Bytecode ISA Specification
 
-**Last updated:** 2026-12-14
+**Last updated:** 2026-12-16
 
 This document describes the architecture, binary instruction encoding, execution semantics, calling convention, runtime traps, and text assembly syntax of the Zenith VM.
 
@@ -17,14 +17,13 @@ The Zenith VM is a **register-based Three-Address Code (TAC)** bytecode interpre
 | `MAX_CALL_FRAMES` | `256` frames | Maximum call stack depth |
 | `INVALID_REG` | `255` | Sentinel; valid per-frame register indices are `R0..R254` (max `MaxRegs = 255`) |
 | `MAX_Bx` | `65535` | Maximum constant pool index / proto ID (`uint16_t`) |
-| `DISPATCH_SIZE` | `58 / 256` | Active dispatch table slots across `25` opcodes |
+| `DISPATCH_SIZE` | `63 / 256` | Active dispatch table slots across `30` opcodes |
 
 ### Module & Proto
-- **`Module`**: Owns flat bytecode (`m_Code`), constant pool (`m_Constants`), prototype table (`m_Protos`), and an optional `EntryProto`. Once `Freeze()` is called, the `Module` is immutable and safe to share across multiple `State` instances and threads.
-- **`Proto`**: Metadata slice for a single compiled function:
+- **`Module`**: Owns flat bytecode (`m_Code`), constant pool (`m_Constants`), prototype table (`m_Protos`), and an optional `EntryProto` (`HasEntry()` checks `m_EntryProto != INVALID_PROTO`). Once `Freeze()` is called, the `Module` is immutable and safe to share across multiple `State` instances and threads.
+- **`Proto`**: Metadata slice (20 bytes) for a single compiled function:
   - `CodeOffset`, `CodeCount` — slice in `Module::m_Code`
   - `ConstOffset`, `ConstCount` — slice in `Module::m_Constants`
-  - `FirstChild`, `ChildCount` — nested prototype range
   - `NumParams` — total parameter register slots
   - `MaxRegs` — peak register count (`NumParams <= MaxRegs <= 255`)
   - `NumReturn` — total return register slots
@@ -33,13 +32,11 @@ The Zenith VM is a **register-based Three-Address Code (TAC)** bytecode interpre
 
 ## 2. Value Representation
 
-Every VM register and constant pool entry is an **8-byte, 8-byte-aligned** `Value` union:
+Every VM register and constant pool entry is an **8-byte, 8-byte-aligned, trivially copyable** `Value` struct storing raw `uint64_t u64` bits and accessed via `std::bit_cast` (`GetAs<T>` / `SetAs<T>`):
 
 ```cpp
-union Value {
-    uint32_t  u32; int32_t i32; float  f32;
-    uint64_t  u64; int64_t i64; double f64;
-    uintptr_t ref;
+struct Value {
+    uint64_t u64 = 0;
 };
 ```
 
@@ -74,7 +71,7 @@ Every instruction is a fixed **32-bit word**:
 | `iAx` | `slot(8) \| Ax(24)` | Unsigned 24-bit `Ax` |
 
 ### In-Order Prefix Operand Extraction (`Instruction::Extract`)
-`Instruction::Extract<F, N = FormatArity<F>()>()` slices only the leading `N` operands of format `F` in order at compile time (`std::index_sequence<N>`). In `Executor.cpp`, `ZN_EXTRACT(fmt, ...)` uses this to bind only the prefix operands used by each handler (e.g., `ZN_EXTRACT(iABC, a, b)` for `Mov`, `Neg`, `LNot`, and `Return`).
+`Instruction::Extract<F, N = FormatArity<F>()>()` slices only the leading `N` operands of format `F` in order at compile time (`std::index_sequence<N>`). In `Executor.cpp`, `ZN_EXTRACT(fmt, ...)` uses this to bind only the prefix operands used by each handler (e.g., `ZN_EXTRACT(iABC, a, b)` for `Mov`, `Neg`, `LNot`, `RetN`, and `ZN_EXTRACT(iABC, a)` for `Ret`).
 
 ### Slot Aliasing (`SLOT_ALIASES`)
 Typed opcodes store one specialized handler per variant in `STEP_TABLE`. Integer two's-complement operations and pointer equality share handlers via compile-time slot aliasing:
@@ -83,7 +80,7 @@ Typed opcodes store one specialized handler per variant in `STEP_TABLE`. Integer
 
 ---
 
-## 4. Opcode Reference (25 Opcodes, 58 Dispatch Slots)
+## 4. Opcode Reference (30 Opcodes, 63 Dispatch Slots)
 
 ### Data Movement & Constants
 | Opcode | Format | Variants | Syntax | Semantics |
@@ -91,7 +88,7 @@ Typed opcodes store one specialized handler per variant in `STEP_TABLE`. Integer
 | `LoadConst` | `iABx` | `None` (1) | `LoadConst Ra, Kx` | `regs[a].u64 = consts[Bx].u64` |
 | `LoadImm` | `iAsBx` | `None` (1) | `LoadImm Ra, sBx` | `regs[a].i64 = static_cast<int64_t>(sBx)` |
 | `Mov` | `iABC` | `None` (1) | `Mov Ra, Rb` | `regs[a].u64 = regs[b].u64` (`c` ignored) |
-| `MovN` | `iABC` | `None` (1) | `MovN Ra, Rb, count` | Overlap-safe copy of `c` consecutive slots from `regs[b..b+c-1]` to `regs[a..a+c-1]` (forward if `a < b`, backward if `a > b`, no-op if `c == 0` or `a == b`). Asserts `a + c <= 256` and `b + c <= 256`. |
+| `MovN` | `iABC` | `None` (1) | `MovN Ra, Rb, count` | Overlap-safe copy of `c` consecutive slots from `regs[b..b+c-1]` to `regs[a..a+c-1]` (forward if `a < b`, backward if `a > b`, no-op if `c == 0` or `a == b`). Asserts `a + c <= 256` and `b + c <= 256` (assembler enforces `a + c <= 255` and `b + c <= 255`). |
 
 ### Arithmetic
 | Opcode | Format | Variants | Syntax | Semantics |
@@ -101,8 +98,12 @@ Typed opcodes store one specialized handler per variant in `STEP_TABLE`. Integer
 | `Mul` | `iABC` | `U32`, `U64`, `F32`, `F64` (4; aliases `I32`, `I64`) | `Mul.T Ra, Rb, Rc` | `regs[a].SetAs<T>(regs[b] * regs[c])` (wrapping for integers) |
 | `Div` | `iABC` | `F32`, `F64` (2) | `Div.T Ra, Rb, Rc` | `regs[a].SetAs<T>(regs[b] / regs[c])` (IEEE-754) |
 | `DivS` | `iABC` | `I32`, `I64` (2) | `DivS.T Ra, Rb, Rc` | Signed `b / c`; traps `DivisionByZero` if `c == 0`, `IntegerOverflow` if `b == INT_MIN && c == -1` |
+| `DivS8` | `iABC` | `None` (1) | `DivS8 Ra, Rb, Rc` | Signed 8-bit `i8(b) / i8(c)` stored sign-extended in `I32`; traps `DivisionByZero` if `c == 0`, `IntegerOverflow` if `b == -128 && c == -1` |
+| `DivS16` | `iABC` | `None` (1) | `DivS16 Ra, Rb, Rc` | Signed 16-bit `i16(b) / i16(c)` stored sign-extended in `I32`; traps `DivisionByZero` if `c == 0`, `IntegerOverflow` if `b == -32768 && c == -1` |
 | `DivU` | `iABC` | `U32`, `U64` (2) | `DivU.T Ra, Rb, Rc` | Unsigned `b / c`; traps `DivisionByZero` if `c == 0` |
 | `RemS` | `iABC` | `I32`, `I64` (2) | `RemS.T Ra, Rb, Rc` | Signed `b % c`; traps `DivisionByZero` if `c == 0`, `IntegerOverflow` if `b == INT_MIN && c == -1` |
+| `RemS8` | `iABC` | `None` (1) | `RemS8 Ra, Rb, Rc` | Signed 8-bit `i8(b) % i8(c)` stored sign-extended in `I32`; traps `DivisionByZero` if `c == 0`, `IntegerOverflow` if `b == -128 && c == -1` |
+| `RemS16` | `iABC` | `None` (1) | `RemS16 Ra, Rb, Rc` | Signed 16-bit `i16(b) % i16(c)` stored sign-extended in `I32`; traps `DivisionByZero` if `c == 0`, `IntegerOverflow` if `b == -32768 && c == -1` |
 | `RemU` | `iABC` | `U32`, `U64` (2) | `RemU.T Ra, Rb, Rc` | Unsigned `b % c`; traps `DivisionByZero` if `c == 0` |
 | `Neg` | `iABC` | `I32`, `I64`, `F32`, `F64` (4) | `Neg.T Ra, Rb` | For `I32`/`I64`, wrapping `0 - u` (UB-free at `INT_MIN`); for `F32`/`F64`, `-regs[b]` |
 
@@ -133,12 +134,13 @@ Offsets in `Jmp`, `Jz`, and `Jnz` are relative to the **next** instruction (`ip`
 | Opcode | Format | Variants | Syntax | Semantics |
 |---|---|---|---|---|
 | `Call` | `iABx` | `None` (1) | `Call Ra, Proto#Bx` | Saves caller `IP`, pushes new frame for `Proto[Bx]` with `StackOffset = caller.StackOffset + a` (growing `m_Stack` up to `MAX_STACK_SIZE` if needed); traps on `CallStackOverflow` or `RegisterStackOverflow` |
-| `Return` | `iABC` | `None` (1) | `Return Ra, count` | Copies `regs[a..a+b-1]` forward into `regs[0..b-1]` (if `b != 0 && a != 0`). If `frame_depth == 1`, halts cleanly keeping the entry frame alive for inspecting `R[0..b-1]`; otherwise pops the frame and resumes caller. |
+| `Ret` | `iABC` | `None` (1) | `Ret Ra` | Single-slot / unit return: copies `regs[a]` to `regs[0]` (if `a != 0`). If `frame_depth == 1`, halts cleanly keeping the entry frame alive for inspecting `R[0]`; otherwise pops the frame and resumes caller. |
+| `RetN` | `iABC` | `None` (1) | `RetN Ra, count` | Multi-slot return: copies `regs[a..a+b-1]` forward into `regs[0..b-1]` (if `b != 0 && a != 0`; assembler enforces `a + count <= 255`). If `frame_depth == 1`, halts cleanly keeping the entry frame alive for inspecting `R[0..b-1]`; otherwise pops the frame and resumes caller. |
 | `Halt` | `iNone` | `None` (1) | `Halt` | Saves `IP` on current frame and halts execution cleanly |
 
 ---
 
-## 5. `CastKind` Sub-Opcodes (25 Kinds)
+## 5. `CastKind` Sub-Opcodes (33 Kinds)
 
 Used in operand `c` of `Opcode::Cast`:
 
@@ -148,7 +150,7 @@ Used in operand `c` of `Opcode::Cast`:
 | Small-uint wrapping truncation | `TruncU8`, `TruncU16` | Masks low 8/16 bits of `src.u64` to `uint32_t`, then `SetAs<Type::U32>` |
 | Integer width | `I32ToI64`, `I64ToI32` | Sign-extends `i32 -> i64`, or truncates `i64 -> i32` (`SetAs<Type::I32>`) |
 | Int to float | `I32ToF32`, `I32ToF64`, `U32ToF32`, `U32ToF64`, `I64ToF32`, `I64ToF64`, `U64ToF32`, `U64ToF64` | Standard C++ numeric cast stored via `SetAs<F32/F64>` |
-| Float to int | `F32ToI32`, `F32ToU32`, `F32ToI64`, `F32ToU64`, `F64ToI32`, `F64ToU32`, `F64ToI64`, `F64ToU64` | Standard C++ truncation cast stored via `SetAs<I32/U32/I64/U64>` |
+| Float to int | `F32ToI8`, `F32ToU8`, `F32ToI16`, `F32ToU16`, `F32ToI32`, `F32ToU32`, `F32ToI64`, `F32ToU64`, `F64ToI8`, `F64ToU8`, `F64ToI16`, `F64ToU16`, `F64ToI32`, `F64ToU32`, `F64ToI64`, `F64ToU64` | Saturating truncation cast (`NaN -> 0`, out-of-range clamped to target `[min, max]`) stored via `SetAs<I32/U32/I64/U64>` |
 | Float width | `F32ToF64`, `F64ToF32` | Widening / narrowing float conversion |
 | Boolean | `ToBool` | `dst.u64 = (src.u64 != 0) ? 1 : 0` |
 
@@ -161,11 +163,11 @@ The VM uses an overlapping register window between caller and callee frames:
 1. **Caller argument placement:** Caller packs argument slots contiguously starting at `R[a]` (`R[a .. a + N - 1]`).
 2. **`Call Ra, Proto#id`:** Callee frame starts at `new_regs = caller_regs + a`, so `callee.R[0..N-1]` directly aliases `caller.R[a..a+N-1]`.
 3. **Stack capacity check (hot/cold split):** `Executor::TryPushFrame` checks `m_FrameCount < MAX_CALL_FRAMES` and `newOffset + proto.MaxRegs <= m_Stack.size()` on the hot path. Only when capacity is exceeded does `Call` branch to `ZN_NOINLINE ZN_COLD Executor::StepCallSlow`, which calls `Executor::PushFrame` → `Executor::EnsureStack` → `State::GrowStack` (doubling capacity up to `MAX_STACK_SIZE`, or trapping `CallStackOverflow` / `RegisterStackOverflow`).
-4. **Return (`Return Rbase, count`):**
-   - Callee copies `count` (`b`) consecutive slots from `callee.R[a .. a + b - 1]` into `callee.R[0 .. b - 1]` (using forward iteration, safe because `a >= 0`).
+4. **Return (`Ret Ra` / `RetN Ra, count`):**
+   - `Ret Ra` copies `callee.R[a]` into `callee.R[0]` (for scalars and `unit`); `RetN Ra, count` copies `count` (`b`) consecutive slots from `callee.R[a .. a + b - 1]` into `callee.R[0 .. b - 1]` (using forward iteration, safe because `a >= 0`).
    - Since `callee.R[0 .. b - 1]` aliases `caller.R[call_a .. call_a + b - 1]`, the caller immediately observes all return values starting at `R[call_a]`.
    - Caller must ensure `MaxRegs >= call_a + max(NumParams, NumReturn)`.
-5. **Entry frame return:** When `Return` executes at `frame_depth == 1`, execution halts without popping the entry frame so the host can read `state.Reg(0..M-1)`.
+5. **Entry frame return:** When `Ret` or `RetN` executes at `frame_depth == 1`, execution halts without popping the entry frame so the host can read `state.Reg(0..M-1)`.
 
 ---
 
@@ -177,25 +179,31 @@ When a runtime trap fires (`ZN_TRAP`), `Executor::Execute()` halts immediately, 
 |---|---|
 | `None` | No error |
 | `DivisionByZero` | `DivS`, `DivU`, `RemS`, or `RemU` with divisor `0` |
-| `IntegerOverflow` | `DivS` or `RemS` with `INT32_MIN / -1` or `INT64_MIN / -1` (or `%`) |
+| `IntegerOverflow` | `DivS`, `DivS8`, `DivS16`, `RemS`, `RemS8`, or `RemS16` with `INT_MIN / -1` (or `%`) |
 | `CallStackOverflow` | `Call` when `m_FrameCount >= MAX_CALL_FRAMES` (`256`) |
 | `RegisterStackOverflow` | `Call` when `newOffset + callee.MaxRegs > MAX_STACK_SIZE` (`65536`) |
 
 ---
 
-## 8. Text Assembly & Disassembly Syntax
+## 8. Canonical Module Assembly & Disassembly Syntax
+
+`Disassembler::Disassemble(const Module&)` emits a lossless, machine-canonical text format with zero human decoration (`Module -> Disassemble -> Assemble -> Module` is bit-exact). For human-readable annotated listings (PC indices, resolved jump arrows, and constant previews), pipe the output into `python3 scripts/pretty.py disasm`.
 
 ### Directives & Labels
 - `; ...` or `// ...` — line comments
-- `.proto` — multi-prototype block separator handled by the test runner (`VmStep`); `Assembler::Assemble` assembles one `ProtoBuilder` per call
-- `.params <N>` — sets `Proto::NumParams` (defaults to `0`)
-- `.regs <N>` — sets `Proto::MaxRegs` (`0..255`; if `0`/omitted, auto-computed as `highestReg + 1`)
-- `.const <Type> <value>` — pushes a constant (`I32`, `U32`, `I64`, `U64`, `F32`, `F64`, or hex `u64`), referenced as `K0`, `K1`, ...
+- `.proto [<id>] [entry]` — begins a prototype block inside `Assembler::Assemble(Module&, ...)`; optional sequential 0-based `<id>` and `entry` marker (if omitted across the module, defaults entry to the last proto)
+- `.entry <id>` — optional standalone module-level entry selector
+- `.params <N>` — sets `Proto::NumParams` (`0..254`, defaults to `0`)
+- `.returns <N>` — sets `Proto::NumReturn` (`0..254`, defaults to `0`)
+- `.regs <N>` — sets `Proto::MaxRegs` (`0..255`; if omitted, auto-computed as `max(NumParams, NumReturn, highestReg + 1)`; explicit `.regs` smaller than required registers is rejected)
+- `.const 0x<hex>` — pushes raw 64-bit `Value` bits (canonical disassembler form, lossless for all float/int bit patterns)
+- `.const <Type> <value>` — typed constant sugar (`I32`, `U32`, `I64`, `U64`, `F32`, `F64`, `REF`), referenced as `K0`, `K1`, ...
 - `<label>:` — defines a jump target label resolved during assembly
 
-### Instruction Formatting
-- Typed ops use `.Type` suffix (e.g., `Add.I64 R2, R0, R1`, `Lt.F32 R3, R1, R2`).
+### Instruction Formatting & Validation
+- Typed ops use `.Type` suffix (e.g., `Add.I64 R2, R0, R1`, `Lt.F32 R3, R1, R2`); untyped 1-variant ops (including `DivS8`, `DivS16`, `RemS8`, `RemS16`) forbid `.Type` suffixes.
 - Register operands accept `R0`..`R254` (rejected at `>= INVALID_REG`, i.e., `255+`).
+- Exact operand arity, constant pool indices (`K<bx>`), call targets (`Proto#<bx>`), non-empty proto bodies, and jump bounds are strictly validated by `Assembler`.
 - Special forms:
   - `Mov Ra, Rb`
   - `MovN Ra, Rb, count`
@@ -203,5 +211,5 @@ When a runtime trap fires (`ZN_TRAP`), `Executor::Execute()` halts immediately, 
   - `LoadConst Ra, K0`
   - `LoadImm Ra, -42`
   - `Call Ra, Proto#1`
-  - `Return Ra, count`
-  - `Jmp label` / `Jz Ra, label` / `Jnz Ra, label` (or signed numeric offset `sBx`)
+  - `Ret Ra` / `RetN Ra, count`
+  - `Jmp label` / `Jz Ra, label` / `Jnz Ra, label` (or signed numeric offset `+sBx` / `-sBx`)

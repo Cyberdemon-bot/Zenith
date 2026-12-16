@@ -24,7 +24,7 @@ func main() {
 8:5 Cannot assign twice to immutable variable 'x'
 10:30 Block does not break with a value of expected type
 15:9 'continue' must target an enclosing loop
-18:12 Undeclared label 'ghost'
+18:11 Undeclared label 'ghost'
 
 // === EXPECTED TYPES ===
 (Program

@@ -32,9 +32,9 @@ namespace Zenith {
         Operator op = Operator::Add;
         union
         {
-            int64_t i64;
+            struct { uint64_t mag; bool is_neg; } int_lit;
             double f64;
-        } lit { .i64 = 0 };
+        } lit { .int_lit = { 0, false } };
         Diagnostic diag;
     };
 
@@ -46,9 +46,11 @@ namespace Zenith {
         void Reset(TypeTable* types);
         void Emit(Constraint c);
 
-        CTType Fresh();
+        CTType Fresh(bool is_pattern = false);
         CTType Resolve(CTType t);
         bool HasUnresolvedVar(CTType type) const;
+        bool HasUnresolvedPatternVar(CTType type) const;
+        bool HasError(CTType type) const;
         bool Unify(CTType a, CTType b);
 
         template<std::invocable<Diagnostic&&> Fn>
@@ -73,6 +75,7 @@ namespace Zenith {
         std::vector<Constraint> m_Constraints;
         std::vector<CTType> m_Resolved;
         std::vector<CTType> m_Parents;
+        std::vector<bool> m_IsPatternVar;
         std::vector<bool> m_Done;
         std::vector<uint32_t> m_Failed;
     };

@@ -1,0 +1,29 @@
+// === INPUT: SOURCE ===
+func main() {
+    let a: i64 = 1;
+    let b: i64 = 2;
+    let (x, y) = a + b;
+
+    let flag = true;
+    let (u, v) = !flag;
+    let (p, q) = 1 == 2;
+
+    let (m, n) = 'blk: {
+        return;
+    };
+    let z = (m, 1) as i64;
+    let w = -(n, 1);
+
+    'a: for {
+        'a: {
+            continue 'a;
+        }
+    }
+}
+
+// === EXPECTED ERRORS ===
+18:13 'continue' must target an enclosing loop
+10:9 Cannot unpack type 'unit' into 2-element tuple pattern
+4:18 Cannot unpack type 'i64' into 2-element tuple pattern
+7:18 Cannot unpack type 'bool' into 2-element tuple pattern
+8:18 Cannot unpack type 'bool' into 2-element tuple pattern

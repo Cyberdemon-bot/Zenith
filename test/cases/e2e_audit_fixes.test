@@ -1,0 +1,45 @@
+// === INPUT: SOURCE ===
+func dirty() -> i64 {
+    let a = 123456;
+    let b = 777777;
+    return a + b;
+}
+
+func valid_fallthrough_ret(flag: bool) -> i64 {
+    let x: i64 = 'a: {
+        if flag { break 'a 42; }
+        return 7;
+    };
+    return x;
+}
+
+func main() -> i64 {
+    let _ = dirty();
+
+    let umax: u64 = 18446744073709551615;
+    let uhigh: u64 = 9223372036854775808;
+    let u_ok = if (umax - uhigh) == (9223372036854775807 as u64) => 1 else => 0;
+
+    let imin_typed: i64 = -9223372036854775808;
+    let imin_inferred = -9223372036854775808;
+    let imin_ok = if imin_typed == imin_inferred and imin_typed < 0 => 1 else => 0;
+
+    let mut x = 10;
+    let y = x + 'b: { x = 99; break 'b 1; };
+    let bin_ok = if y == 11 and x == 99 => 1 else => 0;
+
+    let mut t = (1, 2);
+    let eq_res = t == 'c: { t = (9, 9); break 'c (9, 9); };
+    let eq_ok = if !eq_res and t == (9, 9) => 1 else => 0;
+
+    let mut p = (10, 20);
+    p = (99, 'd: { let (a, b) = p; break 'd a; });
+    let assign_ok = if p == (99, 10) => 1 else => 0;
+
+    let ret_ok = if valid_fallthrough_ret(true) == 42 and valid_fallthrough_ret(false) == 7 => 1 else => 0;
+
+    return u_ok + imin_ok + bin_ok + eq_ok + assign_ok + ret_ok;
+}
+
+// === EXPECTED VM ===
+R0 = 6 (I64)

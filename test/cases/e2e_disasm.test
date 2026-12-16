@@ -11,23 +11,19 @@ func main() -> i64 {
 R0 = 42 (I64)
 
 // === EXPECTED DISASM ===
-; === Proto #0 Header ===
-; Params:   2
-; Max Regs: 3
-; Children: offset=0, count=0
+.proto 0
+.params 2
+.returns 1
+.regs 3
+Add.U64 R2, R0, R1
+Ret R2
 
-; === Instruction Listing (2) ===
-  [0000] Add.U64       R2, R0, R1
-  [0001] Ret           R2
-
-; === Proto #1 Header ===
-; Params:   0
-; Max Regs: 3
-; Children: offset=0, count=0
-
-; === Instruction Listing (5) ===
-  [0000] LoadImm       R1, 20
-  [0001] LoadImm       R2, 22
-  [0002] Call          R1, Proto#0
-  [0003] Mov           R0, R1
-  [0004] Ret           R0
+.proto 1 entry
+.params 0
+.returns 1
+.regs 3
+LoadImm R1, 20
+LoadImm R2, 22
+Call R1, Proto#0
+Mov R0, R1
+Ret R0

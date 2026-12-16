@@ -112,7 +112,7 @@ int main()
             if (!reply.ok)
                 JsonWriter::WriteFatal(reply.fatal);
             else
-                JsonWriter::WriteStage(reply.timeMs, reply.errors);
+                JsonWriter::WriteStage(reply.timeUs, reply.errors);
         }
         else if (cmd == "INSPECT")
         {
@@ -134,7 +134,7 @@ int main()
             else if (reply.isVm)
                 JsonWriter::WriteInspectVm(reply.trapped, reply.trapMessage, reply.regs);
             else
-                JsonWriter::WriteInspectText(reply.timeMs, reply.data);
+                JsonWriter::WriteInspectText(reply.timeUs, reply.data);
         }
         else
         {

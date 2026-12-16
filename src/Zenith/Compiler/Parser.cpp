@@ -130,10 +130,10 @@ namespace Zenith {
             case TokenType::INTEGER: 
             {
                 Token tok = GetCurrToken();
-                int64_t val = 0;
+                uint64_t val = 0;
                 auto [ptr, ec] = std::from_chars(tok.literal.data(), tok.literal.data() + tok.literal.size(), val);
                 if (ec != std::errc{}) return AddError("Integer literal out of range", ERROR_NODE, ErrorScope::Token, DiagType::InvalidLiteral);
-                uint32_t idx = PushNode(NodeType::Integer, CurrToken(), { .i64 = val });
+                uint32_t idx = PushNode(NodeType::Integer, CurrToken(), { .u64 = val });
                 NextToken(); 
                 return idx;
             }
@@ -142,7 +142,54 @@ namespace Zenith {
                 Token tok = GetCurrToken();
                 double val = 0.0;
                 auto [ptr, ec] = std::from_chars(tok.literal.data(), tok.literal.data() + tok.literal.size(), val);
-                if (ec != std::errc{}) return AddError("Invalid decimal literal", ERROR_NODE, ErrorScope::Token, DiagType::InvalidLiteral);
+                if (ec == std::errc::result_out_of_range)
+                {
+                    std::string_view lit = tok.literal;
+                    size_t exp_pos = lit.find_first_of("eE");
+                    if (exp_pos == std::string_view::npos) exp_pos = lit.size();
+                    std::string_view mant = lit.substr(0, exp_pos);
+                    size_t dot_pos = mant.find('.');
+                    if (dot_pos == std::string_view::npos) dot_pos = mant.size();
+
+                    size_t first_nz = std::string_view::npos;
+                    for (size_t i = 0; i < mant.size(); ++i)
+                    {
+                        if (mant[i] >= '1' && mant[i] <= '9') { first_nz = i; break; }
+                    }
+
+                    bool is_underflow = (first_nz == std::string_view::npos);
+                    if (!is_underflow)
+                    {
+                        int64_t mag10 = (first_nz < dot_pos)
+                            ? static_cast<int64_t>(dot_pos - first_nz - 1)
+                            : -static_cast<int64_t>(first_nz - dot_pos);
+                        if (exp_pos < lit.size())
+                        {
+                            std::string_view exp_str = lit.substr(exp_pos + 1);
+                            bool neg_exp = false;
+                            if (!exp_str.empty() && (exp_str[0] == '-' || exp_str[0] == '+'))
+                            {
+                                neg_exp = (exp_str[0] == '-');
+                                exp_str.remove_prefix(1);
+                            }
+                            int64_t exp_val = 0;
+                            for (char ch : exp_str)
+                            {
+                                if (exp_val < 100000) exp_val = exp_val * 10 + (ch - '0');
+                            }
+                            mag10 += neg_exp ? -exp_val : exp_val;
+                        }
+                        is_underflow = (mag10 < 0);
+                    }
+
+                    if (!is_underflow)
+                        return AddError("Decimal literal out of range", ERROR_NODE, ErrorScope::Token, DiagType::InvalidLiteral);
+                    val = 0.0;
+                }
+                else if (ec != std::errc{})
+                {
+                    return AddError("Invalid decimal literal", ERROR_NODE, ErrorScope::Token, DiagType::InvalidLiteral);
+                }
                 uint32_t idx = PushNode(NodeType::Decimal, CurrToken(), { .f64 = val });
                 NextToken(); 
                 return idx;
@@ -155,13 +202,13 @@ namespace Zenith {
             }
             case TokenType::TRUE:
             {
-                uint32_t idx = PushNode(NodeType::Bool, CurrToken(), { .i64 = 1 });
+                uint32_t idx = PushNode(NodeType::Bool, CurrToken(), { .u64 = 1 });
                 NextToken();
                 return idx;
             }
             case TokenType::FALSE:
             {
-                uint32_t idx = PushNode(NodeType::Bool, CurrToken(), { .i64 = 0 });
+                uint32_t idx = PushNode(NodeType::Bool, CurrToken(), { .u64 = 0 });
                 NextToken();
                 return idx;
             }
@@ -283,6 +330,11 @@ namespace Zenith {
         );
         if (bindings == ERROR_NODE) return ERROR_NODE;
 
+        if (CurrTokenIs(TokenType::WHERE))
+            return AddError("Chained 'where' clauses are not allowed; wrap the expression in parentheses", ERROR_NODE, ErrorScope::Token, DiagType::InvalidSyntax);
+        if (GetPrecedence(GetCurrToken().type) > PrecedenceType::P_LOWEST)
+            return AddError("Operators cannot follow a 'where' clause; wrap the expression in parentheses", ERROR_NODE, ErrorScope::Token, DiagType::InvalidSyntax);
+
         return PushNode(NodeType::WhereExpr, GetNode(left).start_token, GetNode(bindings).end_token,
             { .where_expr = { .expr = left, .bindings = bindings } });
     }
@@ -388,6 +440,7 @@ namespace Zenith {
         NextToken();
         if (!CurrTokenIs(TokenType::IDENT)) return AddError("Expected field identifier after '.'", left);
         uint32_t field = ParseIdentifier();
+        if (field == ERROR_NODE) return ERROR_NODE;
         uint32_t start = GetNode(left).start_token, end = GetNode(field).end_token;
         return PushNode(NodeType::FieldAccess, start, end,
             { .access = { .target = left, .member = field } });
@@ -506,6 +559,7 @@ namespace Zenith {
     uint32_t Parser::ParseStructInit()
     {
         uint32_t name = ParseIdentifier();
+        if (name == ERROR_NODE) return ERROR_NODE;
         StructLitScope allow(m_NoStructLit, false);
 
         uint32_t fields = ParseDelimitedList(
@@ -525,6 +579,7 @@ namespace Zenith {
     {
         if (!CurrTokenIs(TokenType::IDENT)) return AddError("Expected field name in initializer");
         uint32_t name = ParseIdentifier();
+        if (name == ERROR_NODE) return ERROR_NODE;
         uint32_t value = name; // shorthand 'x' means 'x: x'
         if (CurrTokenIs(TokenType::COLON))
         {
@@ -540,9 +595,9 @@ namespace Zenith {
     uint32_t Parser::ParseArrowBody()
     {
         NextToken(); // consume '=>'
-        if (CurrTokenIs(TokenType::LBRACE) || CurrTokenIs(TokenType::LABEL))
+        if (CurrTokenIs(TokenType::LBRACE))
             return AddError("'=>' takes a single expression; use '{ }' or '=>', not both", ERROR_NODE, ErrorScope::Token, DiagType::InvalidSyntax);
-        return ParseExpr(PrecedenceType::P_LOWEST);
+        return ParseExpr(PrecedenceType::P_WHERE);
     }
 
     uint32_t Parser::ParseBlockExpr()
@@ -624,7 +679,18 @@ namespace Zenith {
         // form: for item in items {}
         if (CurrTokenIs(TokenType::IDENT) && PeekTokenIs(TokenType::IN))
         {
-            uint32_t ident = ParseIdentifier(), iterable;
+            uint32_t ident = ERROR_NODE;
+            if (GetCurrToken().literal == "_")
+            {
+                ident = PushNode(NodeType::Wildcard, CurrToken());
+                NextToken();
+            }
+            else
+            {
+                ident = ParseIdentifier();
+                if (ident == ERROR_NODE) return ERROR_NODE;
+            }
+            uint32_t iterable = ERROR_NODE;
             NextToken(); // consume 'in'
 
             { //parse iterable
@@ -690,6 +756,11 @@ namespace Zenith {
         bool block_like = IsBlockLikeStart(GetCurrToken().type);
         uint32_t expr = block_like ? ParseBlockLikeExpr() : ParseExpr(PrecedenceType::P_LOWEST);
         if (expr == ERROR_NODE) return ERROR_NODE;
+        if (block_like && CurrTokenIs(TokenType::WHERE))
+        {
+            expr = ParseWhereExpr(expr);
+            if (expr == ERROR_NODE) return ERROR_NODE;
+        }
         if (!block_like)
         {
             Operator compound_op = Operator::Add;
@@ -831,6 +902,7 @@ namespace Zenith {
         NextToken(); // consume 'func'
         if (!CurrTokenIs(TokenType::IDENT)) return AddError("Expected function name after 'func'");
         uint32_t name = ParseIdentifier();
+        if (name == ERROR_NODE) return ERROR_NODE;
 
         if (!CurrTokenIs(TokenType::LPAREN)) return AddError("Expected '(' after function name", name);
 
@@ -873,6 +945,7 @@ namespace Zenith {
         NextToken(); // consume 'struct'
         if (!CurrTokenIs(TokenType::IDENT)) return AddError("Expected struct name after 'struct'");
         uint32_t name = ParseIdentifier();
+        if (name == ERROR_NODE) return ERROR_NODE;
 
         // unit form
         if (CurrTokenIs(TokenType::SEMICOLON))
@@ -902,6 +975,7 @@ namespace Zenith {
     {
         if (!CurrTokenIs(TokenType::IDENT)) { AddError(missing_name_msg); return false; }
         out_name = ParseIdentifier();
+        if (out_name == ERROR_NODE) return false;
 
         if (!CurrTokenIs(TokenType::COLON)) { AddError("Expected ':' after name", out_name); return false; }
         NextToken();
@@ -913,7 +987,19 @@ namespace Zenith {
     uint32_t Parser::ParseParam()
     {
         uint32_t name = ERROR_NODE, type = ERROR_NODE;
-        if (!ParseNameType("Expected parameter name", name, type)) return ERROR_NODE;
+        if (CurrTokenIs(TokenType::IDENT) && GetCurrToken().literal == "_")
+        {
+            name = PushNode(NodeType::Wildcard, CurrToken());
+            NextToken();
+            if (!CurrTokenIs(TokenType::COLON)) return AddError("Expected ':' after name", name);
+            NextToken();
+            type = ParseTypeAnnotation();
+            if (type == ERROR_NODE) return ERROR_NODE;
+        }
+        else if (!ParseNameType("Expected parameter name", name, type))
+        {
+            return ERROR_NODE;
+        }
         return PushNode(NodeType::Param,
             GetNode(name).start_token, GetNode(type).end_token,
             { .param = { .name = name, .type = type, .is_mut = 0 } });
@@ -931,6 +1017,8 @@ namespace Zenith {
     // helpers
     uint32_t Parser::ParseIdentifier()
     {
+        if (GetCurrToken().literal == "_")
+            return AddError("Wildcard '_' cannot be used as an identifier", ERROR_NODE, ErrorScope::Token, DiagType::InvalidSyntax);
         uint32_t node = PushNode(NodeType::Identifier, CurrToken());
         NextToken(); 
         return node;
@@ -981,6 +1069,8 @@ namespace Zenith {
     uint32_t Parser::ParseNamedType()
     {
         if (!CurrTokenIs(TokenType::IDENT)) return AddError("Expected type identifier in type annotation");
+        if (GetCurrToken().literal == "_")
+            return AddError("Wildcard '_' cannot be used as a type", ERROR_NODE, ErrorScope::Token, DiagType::InvalidSyntax);
 
         uint32_t ident_tok = CurrToken(), end = ident_tok;
         NextToken();
@@ -1008,9 +1098,11 @@ namespace Zenith {
         uint32_t start = CurrToken();
         NextToken(); // consume 'dyn'
 
-        uint32_t inner = ParseNamedType();
-        if (inner == ERROR_NODE)
+        if (!CurrTokenIs(TokenType::IDENT))
             return AddError("Expected trait/class name after 'dyn'");
+
+        uint32_t inner = ParseNamedType();
+        if (inner == ERROR_NODE) return ERROR_NODE;
 
         return PushNode(NodeType::DynType, start, GetNode(inner).end_token,
             { .child = inner });
@@ -1061,18 +1153,6 @@ namespace Zenith {
 
     uint32_t Parser::AddError(std::string_view message, uint32_t node, ErrorScope scope, DiagType diag)
     {
-        if (m_Errors.IsFull())
-        {
-            m_Errors.Push(Diagnostic
-            {
-                .args = "",
-                .node = ERROR_NODE,
-                .severity = Severity::Error,
-                .diag = diag,
-            });
-            return ERROR_NODE;
-        }
-
         uint32_t pos = CurrToken();
         switch (scope)
         {

@@ -1,0 +1,13 @@
+// === INPUT: SOURCE ===
+func main() {
+    let a = x where [x = 10] + 5;
+    let b = x where [x = 1] as i32;
+    let c = x where [x = p].y;
+    let d = x where [x = arr][0];
+}
+
+// === EXPECTED ERRORS ===
+2:30 Operators cannot follow a 'where' clause; wrap the expression in parentheses
+3:29 Operators cannot follow a 'where' clause; wrap the expression in parentheses
+4:28 Operators cannot follow a 'where' clause; wrap the expression in parentheses
+5:30 Operators cannot follow a 'where' clause; wrap the expression in parentheses

@@ -1,0 +1,9 @@
+// === INPUT: SOURCE ===
+func main() {
+    let paren_min: i8 = -(128);
+    'scan: for item in items { }
+}
+
+// === EXPECTED ERRORS ===
+3:5 Unsupported feature: for-in loops
+2:27 Literal out of range for 'i8'

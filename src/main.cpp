@@ -1,12 +1,14 @@
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <span>
 #include <string>
 #include <string_view>
 
 #include "Zenith/Compiler/CodeGen.h"
-#include "Zenith/Tools/Dumper.h"
+#include "Zenith/Compiler/Diagnostic.h"
 #include "Zenith/Compiler/Lowerer.h"
 #include "Zenith/Compiler/Parser.h"
 #include "Zenith/Compiler/SignatureTable.h"
@@ -84,13 +86,30 @@ func main() -> i64 {
         }
     }
 
+    void PrintDiagnostics(Zenith::AstView ast, std::span<const Zenith::Diagnostic> diags, std::string_view phase)
+    {
+        for (const auto& d : diags)
+        {
+            uint32_t line = 0, col = 0;
+            if (!ast.tokens.empty())
+            {
+                const auto& tok = ast.tokens[std::min<size_t>(d.token, ast.tokens.size() - 1)];
+                line = tok.line;
+                col = tok.column;
+            }
+            std::cerr << "[" << phase << " E" << Zenith::GetDiagDef(d.diag).code << "] "
+                      << line << ":" << col << ": "
+                      << Zenith::FormatDiagnostic(d, ast.types) << '\n';
+        }
+    }
+
     int RunSource(std::string_view source)
     {
         Zenith::Parser parser;
         auto ast = parser.ParseProgram(source);
         if (parser.HasErrors())
         {
-            std::cerr << Zenith::Dumper::DumpDiagnostics(ast, parser.Diagnostics(), "Parser");
+            PrintDiagnostics(ast, parser.Diagnostics(), "Parser");
             return 1;
         }
 
@@ -98,7 +117,7 @@ func main() -> i64 {
         ast = checker.Validate(ast);
         if (checker.HasErrors())
         {
-            std::cerr << Zenith::Dumper::DumpDiagnostics(ast, checker.Diagnostics(), "TypeChecker");
+            PrintDiagnostics(ast, checker.Diagnostics(), "TypeChecker");
             return 1;
         }
 
@@ -109,7 +128,7 @@ func main() -> i64 {
         Zenith::CodeGen codegen;
         if (!codegen.Generate(ast, *mod))
         {
-            std::cerr << Zenith::Dumper::DumpDiagnostics(ast, codegen.Diagnostics(), "CodeGen");
+            PrintDiagnostics(ast, codegen.Diagnostics(), "CodeGen");
             return 1;
         }
 

@@ -4,6 +4,7 @@
 #include "Zenith/Core/Base.h"
 #include "Zenith/VM/Proto.h"
 
+#include <algorithm>
 #include <utility>
 
 namespace Zenith {
@@ -34,6 +35,8 @@ namespace Zenith {
             [[maybe_unused]] bool ok = GrowStack(max_regs);
             ZN_CORE_ASSERT(ok, "Entry proto exceeds MAX_STACK_SIZE");
         }
+        if (max_regs > 0)
+            std::fill_n(m_Stack.data(), max_regs, Value{});
 
         m_FrameConsts[0] = m_Module->GetConsts(entryProtoId).data();
         m_Frames[m_FrameCount++] = CallFrame

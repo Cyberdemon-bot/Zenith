@@ -11,7 +11,7 @@ namespace Zenith {
             TokenType type;
         };
 
-        constexpr std::array<KeyPair, 24> KEYWORDS = {{
+        constexpr std::array<KeyPair, 23> KEYWORDS = {{
             {"and",      TokenType::AND},
             {"as",       TokenType::AS},
             {"break",    TokenType::BREAK},
@@ -27,7 +27,6 @@ namespace Zenith {
             {"let",      TokenType::LET},
             {"match",    TokenType::MATCH},
             {"mut",      TokenType::MUT},
-            {"native",   TokenType::NATIVE},
             {"new",      TokenType::NEW},
             {"null",     TokenType::NULL_LIT},
             {"or",       TokenType::OR},
@@ -74,10 +73,10 @@ namespace Zenith {
         if (m_HadUnterminatedComment)
         {
             m_HadUnterminatedComment = false;
-            return NewToken(TokenType::ILLEGAL, "", m_Pos);
+            return NewToken(TokenType::ILLEGAL, m_Source.substr(m_Pos, 0), m_Pos);
         }
 
-        if (m_CurrChar == NONE_CHAR) return NewToken(TokenType::END_OF_FILE, "", m_Pos); 
+        if (IsAtEnd()) return NewToken(TokenType::END_OF_FILE, m_Source.substr(m_Pos, 0), m_Pos); 
         uint32_t startPos = m_Pos;
 
         if (IsLetter(m_CurrChar)) return ReadIdentifier(); 
@@ -253,13 +252,13 @@ namespace Zenith {
                 {
                     if (PeekChar() == '/')
                     {
-                        while (m_CurrChar != '\n' && m_CurrChar != NONE_CHAR) ReadChar();
+                        while (m_CurrChar != '\n' && !IsAtEnd()) ReadChar();
                     }
                     else if (PeekChar() == '*')
                     {
                         ReadChar(); ReadChar(); 
                         uint32_t depth = 1;
-                        while (m_CurrChar != NONE_CHAR && depth > 0)
+                        while (!IsAtEnd() && depth > 0)
                         {
                             if (m_CurrChar == '\n')
                             {
@@ -292,7 +291,7 @@ namespace Zenith {
     Token Lexer::ReadIdentifier()
     {
         uint32_t startPos = m_Pos;
-        while (m_CurrChar != NONE_CHAR && IsAlnum(m_CurrChar)) ReadChar();
+        while (!IsAtEnd() && IsAlnum(m_CurrChar)) ReadChar();
         auto lil = GetLil(startPos);
         auto type = LookupIdent(lil);
         return NewToken(type, lil, startPos);
@@ -338,15 +337,16 @@ namespace Zenith {
 
     Token Lexer::ReadString()
     {
+        uint32_t openPos = m_Pos;
         uint32_t contentStart = m_Pos + 1;
         uint32_t startLine = m_Line;
-        uint32_t startCol = GetColumn(contentStart);
+        uint32_t startCol = GetColumn(openPos);
         bool terminated = false;
 
         while (true)
         {
             ReadChar();
-            if (m_CurrChar == NONE_CHAR) break;
+            if (IsAtEnd()) break;
             if (m_CurrChar == '"') { terminated = true; break; }
             if (m_CurrChar == '\n')
             {
@@ -357,7 +357,7 @@ namespace Zenith {
             if (m_CurrChar == '\\')
             {
                 ReadChar();
-                if (m_CurrChar == NONE_CHAR) break;
+                if (IsAtEnd()) break;
                 if (m_CurrChar == '\n')
                 {
                     m_Line++;
@@ -380,10 +380,16 @@ namespace Zenith {
 
     Token Lexer::ReadLabel()
     {
-        ReadChar(); 
-        if (!IsLetter(m_CurrChar)) return NewToken(TokenType::ILLEGAL, "", m_Pos);
-        uint32_t startPos = m_Pos;
-        while (m_CurrChar != NONE_CHAR && IsAlnum(m_CurrChar)) ReadChar();
-        return NewToken(TokenType::LABEL, GetLil(startPos), startPos);
+        uint32_t quotePos = m_Pos;
+        ReadChar();
+        if (!IsLetter(m_CurrChar))
+        {
+            if (IsDigit(m_CurrChar))
+                while (IsAlnum(m_CurrChar)) ReadChar();
+            return NewToken(TokenType::ILLEGAL, GetLil(quotePos), quotePos);
+        }
+        uint32_t nameStart = m_Pos;
+        while (!IsAtEnd() && IsAlnum(m_CurrChar)) ReadChar();
+        return NewToken(TokenType::LABEL, GetLil(nameStart), quotePos);
     }
 }

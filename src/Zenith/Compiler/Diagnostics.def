@@ -13,6 +13,7 @@ DIAG(DuplicateFunction,    200, Error, "Duplicate function '{0}'")
 DIAG(MissingMainFunction,  201, Error, "Program must define 'func main'")
 DIAG(InvalidMainSignature, 202, Error, "Invalid signature for 'main'")
 DIAG(UnknownTypeName,      203, Error, "Unknown type '{0}'")
+DIAG(ProtoTableOverflow,   204, Error, "Program exceeds maximum function limit (65535)")
 
 // Scope & Symbol 
 DIAG(UnknownIdentifier,    210, Error, "Unknown identifier '{0}'")
@@ -51,5 +52,5 @@ DIAG(TooManyErrors,        291, Error, "Too many errors")
 
 // CodeGen 
 DIAG(RegisterOverflow,     300, Error, "Function '{0}' exceeds maximum register limit (255)")
-DIAG(ConstantPoolOverflow, 301, Error, "Function '{0}' exceeds maximum constant pool limit (65535)")
+DIAG(ConstantPoolOverflow, 301, Error, "Function '{0}' exceeds maximum constant pool limit (65536)")
 DIAG(JumpOffsetOverflow,   302, Error, "Jump offset out of range in function '{0}'")

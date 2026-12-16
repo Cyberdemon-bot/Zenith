@@ -119,6 +119,7 @@ namespace Zenith {
 
         constexpr bool ValidatePrimitiveCast(CTType src, CTType dst) noexcept
         {
+            if (src.IsUnit() || dst.IsUnit()) return false;
             if (src.IsTuple() || dst.IsTuple()) return false;
             if (src == dst) return true;
             if (IsNumeric(src) && IsNumeric(dst)) return true;
@@ -127,28 +128,30 @@ namespace Zenith {
             return false;
         }
 
-        constexpr bool CheckIntRange(int64_t val, CTType target) noexcept
+        constexpr bool CheckIntRange(uint64_t mag, bool is_neg, CTType target) noexcept
         {
+            if (is_neg && mag > 0)
+            {
+                switch (target.kind)
+                {
+                    case CTType::Kind::I8:  return mag <= (uint64_t(1) << 7);
+                    case CTType::Kind::I16: return mag <= (uint64_t(1) << 15);
+                    case CTType::Kind::I32: return mag <= (uint64_t(1) << 31);
+                    case CTType::Kind::I64: return mag <= (uint64_t(1) << 63);
+                    default:                return false;
+                }
+            }
             switch (target.kind)
             {
-                case CTType::Kind::I8:
-                    return val >= std::numeric_limits<int8_t>::min() && val <= std::numeric_limits<int8_t>::max();
-                case CTType::Kind::I16:
-                    return val >= std::numeric_limits<int16_t>::min() && val <= std::numeric_limits<int16_t>::max();
-                case CTType::Kind::I32:
-                    return val >= std::numeric_limits<int32_t>::min() && val <= std::numeric_limits<int32_t>::max();
-                case CTType::Kind::I64:
-                    return true;
-                case CTType::Kind::U8:
-                    return val >= 0 && static_cast<uint64_t>(val) <= std::numeric_limits<uint8_t>::max();
-                case CTType::Kind::U16:
-                    return val >= 0 && static_cast<uint64_t>(val) <= std::numeric_limits<uint16_t>::max();
-                case CTType::Kind::U32:
-                    return val >= 0 && static_cast<uint64_t>(val) <= std::numeric_limits<uint32_t>::max();
-                case CTType::Kind::U64:
-                    return val >= 0;
-                default:
-                    return false;
+                case CTType::Kind::I8:  return mag <= static_cast<uint64_t>(std::numeric_limits<int8_t>::max());
+                case CTType::Kind::I16: return mag <= static_cast<uint64_t>(std::numeric_limits<int16_t>::max());
+                case CTType::Kind::I32: return mag <= static_cast<uint64_t>(std::numeric_limits<int32_t>::max());
+                case CTType::Kind::I64: return mag <= static_cast<uint64_t>(std::numeric_limits<int64_t>::max());
+                case CTType::Kind::U8:  return mag <= std::numeric_limits<uint8_t>::max();
+                case CTType::Kind::U16: return mag <= std::numeric_limits<uint16_t>::max();
+                case CTType::Kind::U32: return mag <= std::numeric_limits<uint32_t>::max();
+                case CTType::Kind::U64: return true;
+                default:                return false;
             }
         }
 

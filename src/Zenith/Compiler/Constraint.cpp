@@ -5,10 +5,11 @@
 
 namespace Zenith {
 
-    CTType ConstraintSolver::Fresh()
+    CTType ConstraintSolver::Fresh(bool is_pattern)
     {
         uint32_t id = m_NextVar++;
         m_Parents.push_back(CTType::Var(id));
+        m_IsPatternVar.push_back(is_pattern);
         return m_Parents.back();
     }
 
@@ -25,6 +26,7 @@ namespace Zenith {
         m_Constraints.clear();
         m_Resolved.clear();
         m_Parents.clear();
+        m_IsPatternVar.clear();
         m_Done.clear();
         m_Failed.clear();
     }
@@ -100,12 +102,58 @@ namespace Zenith {
         return false;
     }
 
+    bool ConstraintSolver::HasUnresolvedPatternVar(CTType type) const
+    {
+        while (type.IsVar())
+        {
+            ZN_CORE_ASSERT(type.id < m_Parents.size(), "Type variable id out of bounds");
+            if (m_Parents[type.id] == type) return m_IsPatternVar[type.id];
+            type = m_Parents[type.id];
+        }
+
+        if (type.IsTuple())
+        {
+            ZN_CORE_ASSERT(m_Types != nullptr, "TypeTable not set");
+            for (CTType elem : m_Types->GetTuple(type))
+                if (HasUnresolvedPatternVar(elem))
+                    return true;
+        }
+
+        return false;
+    }
+
+    bool ConstraintSolver::HasError(CTType type) const
+    {
+        while (type.IsVar())
+        {
+            ZN_CORE_ASSERT(type.id < m_Parents.size(), "Type variable id out of bounds");
+            if (m_Parents[type.id] == type) return false;
+            type = m_Parents[type.id];
+        }
+
+        if (type.IsError()) return true;
+        if (type.IsTuple())
+        {
+            ZN_CORE_ASSERT(m_Types != nullptr, "TypeTable not set");
+            for (CTType elem : m_Types->GetTuple(type))
+                if (HasError(elem))
+                    return true;
+        }
+        return false;
+    }
+
     bool ConstraintSolver::Unify(CTType a, CTType b)
     {
         a = Resolve(a);
         b = Resolve(b);
 
         if (a == b) return true;
+        if (a.IsError() || b.IsError())
+        {
+            PoisonVars(a);
+            PoisonVars(b);
+            return true;
+        }
         if (a.IsVar())
         {
             if (ContainsVar(a.id, b)) return false;
@@ -116,7 +164,6 @@ namespace Zenith {
             if (ContainsVar(b.id, a)) return false;
             m_Parents[b.id] = a; return true;
         }
-        if (a.IsError() || b.IsError()) return true;
         if (a.IsTuple() && b.IsTuple())
         {
             ZN_CORE_ASSERT(m_Types != nullptr, "TypeTable not set");
@@ -151,6 +198,17 @@ namespace Zenith {
             {
                 c.diag.expected = Resolve(c.lhs);
                 c.diag.actual = Resolve(c.rhs);
+                if (c.diag.diag == DiagType::PatternMismatch ||
+                    (c.diag.expected.IsTuple() && HasUnresolvedPatternVar(c.diag.expected)))
+                {
+                    if (c.diag.expected.IsTuple() && c.diag.diag != DiagType::PatternMismatch)
+                    {
+                        c.diag.diag = DiagType::PatternMismatch;
+                        c.diag.args = std::to_string(m_Types->GetTuple(c.diag.expected).size()) + "-element tuple pattern";
+                    }
+                    if (HasUnresolvedPatternVar(c.lhs)) PoisonVars(c.lhs);
+                    if (HasUnresolvedPatternVar(c.rhs)) PoisonVars(c.rhs);
+                }
                 m_Failed.push_back(i);
             }
         }
@@ -222,14 +280,14 @@ namespace Zenith {
     {
         Constraint& c = m_Constraints[idx];
         CTType opnd = Resolve(c.lhs);
-        if (opnd == CTType::Error())
+        if (HasError(opnd))
         {
             m_Done[idx] = true;
             Unify(c.result, CTType::Error());
             return false;
         }
 
-        if (!opnd.IsVar())
+        if (!HasUnresolvedVar(opnd))
         {
             m_Done[idx] = true;
             CTType res_type = Utils::CheckUnaryOp(c.op, opnd);
@@ -245,8 +303,19 @@ namespace Zenith {
             }
             else if (!Unify(c.result, res_type))
             {
-                c.diag.expected = Resolve(c.result);
-                c.diag.actual = res_type;
+                CTType exp = Resolve(c.result);
+                if (exp.IsTuple() && HasUnresolvedPatternVar(exp))
+                {
+                    c.diag.diag = DiagType::PatternMismatch;
+                    c.diag.args = std::to_string(m_Types->GetTuple(exp).size()) + "-element tuple pattern";
+                    c.diag.actual = res_type;
+                    PoisonVars(exp);
+                }
+                else
+                {
+                    c.diag.expected = exp;
+                    c.diag.actual = res_type;
+                }
                 m_Failed.push_back(idx);
             }
             return true;
@@ -259,8 +328,19 @@ namespace Zenith {
             Unify(opnd, CTType::Bool());
             if (!Unify(c.result, CTType::Bool()))
             {
-                c.diag.expected = Resolve(c.result);
-                c.diag.actual = CTType::Bool();
+                CTType exp = Resolve(c.result);
+                if (exp.IsTuple() && HasUnresolvedPatternVar(exp))
+                {
+                    c.diag.diag = DiagType::PatternMismatch;
+                    c.diag.args = std::to_string(m_Types->GetTuple(exp).size()) + "-element tuple pattern";
+                    c.diag.actual = CTType::Bool();
+                    PoisonVars(exp);
+                }
+                else
+                {
+                    c.diag.expected = exp;
+                    c.diag.actual = CTType::Bool();
+                }
                 m_Failed.push_back(idx);
             }
             return true;
@@ -284,7 +364,7 @@ namespace Zenith {
         Constraint& c = m_Constraints[idx];
         CTType l = Resolve(c.lhs);
         CTType r = Resolve(c.rhs);
-        if (l == CTType::Error() || r == CTType::Error())
+        if (HasError(l) || HasError(r))
         {
             m_Done[idx] = true;
             Unify(c.result, CTType::Error());
@@ -321,8 +401,19 @@ namespace Zenith {
             }
             else if (!Unify(c.result, res_type))
             {
-                c.diag.expected = Resolve(c.result);
-                c.diag.actual = res_type;
+                CTType exp = Resolve(c.result);
+                if (exp.IsTuple() && HasUnresolvedPatternVar(exp))
+                {
+                    c.diag.diag = DiagType::PatternMismatch;
+                    c.diag.args = std::to_string(m_Types->GetTuple(exp).size()) + "-element tuple pattern";
+                    c.diag.actual = res_type;
+                    PoisonVars(exp);
+                }
+                else
+                {
+                    c.diag.expected = exp;
+                    c.diag.actual = res_type;
+                }
                 m_Failed.push_back(idx);
             }
             return true;
@@ -346,9 +437,9 @@ namespace Zenith {
         Constraint& c = m_Constraints[idx];
         CTType src = Resolve(c.lhs);
         CTType dst = Resolve(c.rhs);
-        if (src == CTType::Error() || dst == CTType::Error()) { m_Done[idx] = true; return false; }
+        if (HasError(src) || HasError(dst)) { m_Done[idx] = true; return false; }
 
-        if (!src.IsVar() && !dst.IsVar())
+        if (!HasUnresolvedVar(src) && !HasUnresolvedVar(dst))
         {
             m_Done[idx] = true;
             if (!Utils::ValidatePrimitiveCast(src, dst))
@@ -374,12 +465,12 @@ namespace Zenith {
         {
             m_Done[idx] = true;
             bool is_ok = (c.kind == Constraint::Kind::IntLit)
-                ? Utils::CheckIntRange(c.lit.i64, target)
+                ? Utils::CheckIntRange(c.lit.int_lit.mag, c.lit.int_lit.is_neg, target)
                 : Utils::CheckFloatRange(c.lit.f64, target);
             if (!is_ok)
             {
                 CTType lit_type = (c.kind == Constraint::Kind::IntLit) ? CTType::I64() : CTType::F64();
-                if (target.IsTuple() && HasUnresolvedVar(target))
+                if (target.IsTuple() && HasUnresolvedPatternVar(target))
                 {
                     c.diag.diag = DiagType::PatternMismatch;
                     c.diag.args = std::to_string(m_Types->GetTuple(target).size()) + "-element tuple pattern";

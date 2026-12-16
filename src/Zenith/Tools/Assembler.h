@@ -1,11 +1,11 @@
 #pragma once
 
-#include <iosfwd>
 #include <string>
 #include <string_view>
 
 namespace Zenith {
 
+    class Module;
     class ProtoBuilder;
 
     class Assembler
@@ -13,10 +13,10 @@ namespace Zenith {
     public:
         Assembler() = delete;
 
-        static bool Assemble(ProtoBuilder& builder, std::string_view source,
+        static bool Assemble(Module& out, std::string_view source,
                              std::string* outError = nullptr);
-        static bool Assemble(ProtoBuilder& builder, std::istream& is,
-                             std::string* outError = nullptr);
+        static bool AssembleProto(ProtoBuilder& builder, std::string_view source,
+                                  std::string* outError = nullptr);
     };
 
 }

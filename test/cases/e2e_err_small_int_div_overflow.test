@@ -1,0 +1,10 @@
+// === INPUT: SOURCE ===
+func main() -> i64 {
+    let a: i8 = -128;
+    let b: i8 = -1;
+    let c = a / b;
+    return c as i64;
+}
+
+// === EXPECTED VM ===
+TRAP: Signed integer division overflow at Proto#0[2]

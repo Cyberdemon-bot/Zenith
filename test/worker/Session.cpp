@@ -1,6 +1,55 @@
 #include "Session.h"
 
+#include "Zenith/Compiler/Diagnostic.h"
+#include "Zenith/Tools/Assembler.h"
+#include "Zenith/Tools/Disassembler.h"
+#include "Zenith/Tools/Dumper.h"
+#include "Zenith/VM/Executor.h"
+
+#include <chrono>
+#include <sstream>
 #include <utility>
+
+namespace {
+
+    using Clock = std::chrono::steady_clock;
+
+    uint64_t ElapsedUs(Clock::time_point start)
+    {
+        return static_cast<uint64_t>(
+            std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - start).count());
+    }
+
+    std::string TrimTrailingWhitespace(std::string s)
+    {
+        while (!s.empty() && (s.back() == '\n' || s.back() == '\r' || s.back() == ' ' || s.back() == '\t'))
+            s.pop_back();
+        return s;
+    }
+
+    std::vector<ErrorInfo> CollectDiagnostics(
+        Zenith::AstView ast,
+        std::span<const Zenith::Diagnostic> diagnostics)
+    {
+        std::vector<ErrorInfo> out;
+        out.reserve(diagnostics.size());
+        for (const auto& diag : diagnostics)
+        {
+            uint32_t line = 0, col = 0;
+            if (!ast.tokens.empty())
+            {
+                uint32_t tok = diag.token;
+                if (tok >= ast.tokens.size())
+                    tok = static_cast<uint32_t>(ast.tokens.size()) - 1;
+                line = ast.tokens[tok].line;
+                col = ast.tokens[tok].column;
+            }
+            out.push_back({ line, col, Zenith::FormatDiagnostic(diag, ast.types) });
+        }
+        return out;
+    }
+
+} // namespace
 
 bool Session::Load(std::string_view kindStr, std::string payload, std::string& outFatal)
 {
@@ -40,14 +89,14 @@ Session::StageReply Session::RunStage(std::string_view stageName)
             reply.fatal = "Stage Parse requires loaded 'source' input";
             return reply;
         }
-        auto res = m_AstStep.Run(m_Input);
-        m_Ast = res.ast;
+        auto t0 = Clock::now();
+        m_Ast = m_Parser.ParseProgram(m_Input);
+        reply.timeUs = ElapsedUs(t0);
         m_HasAst = true;
         m_HasTypedAst = false;
         m_HasLoweredAst = false;
         reply.ok = true;
-        reply.timeMs = res.timeMs;
-        reply.errors = std::move(res.errors);
+        reply.errors = CollectDiagnostics(m_Ast, m_Parser.Diagnostics());
         return reply;
     }
 
@@ -58,13 +107,13 @@ Session::StageReply Session::RunStage(std::string_view stageName)
             reply.fatal = "Stage TypeCheck requires AST from Parse";
             return reply;
         }
-        auto res = m_TypeCheckerStep.Run(m_Ast);
-        m_Ast = res.ast;
+        auto t0 = Clock::now();
+        m_Ast = m_Checker.Validate(m_Ast);
+        reply.timeUs = ElapsedUs(t0);
         m_HasTypedAst = true;
         m_HasLoweredAst = false;
         reply.ok = true;
-        reply.timeMs = res.timeMs;
-        reply.errors = std::move(res.errors);
+        reply.errors = CollectDiagnostics(m_Ast, m_Checker.Diagnostics());
         return reply;
     }
 
@@ -75,11 +124,11 @@ Session::StageReply Session::RunStage(std::string_view stageName)
             reply.fatal = "Stage Lower requires TypedAST from TypeCheck";
             return reply;
         }
-        auto res = m_LowerStep.Run(m_Ast);
-        m_Ast = res.ast;
+        auto t0 = Clock::now();
+        m_Ast = m_Lowerer.Lower(m_Ast);
+        reply.timeUs = ElapsedUs(t0);
         m_HasLoweredAst = true;
         reply.ok = true;
-        reply.timeMs = res.timeMs;
         return reply;
     }
 
@@ -90,12 +139,15 @@ Session::StageReply Session::RunStage(std::string_view stageName)
             reply.fatal = "Stage CodeGen requires LoweredAST from Lower";
             return reply;
         }
-        auto res = m_CompileStep.Run(m_Ast);
-        if (!res.hasErrors)
-            m_Module = std::move(res.module);
+        auto mod = Zenith::CreateRef<Zenith::Module>();
+        auto t0 = Clock::now();
+        bool ok = m_CodeGen.Generate(m_Ast, *mod);
+        reply.timeUs = ElapsedUs(t0);
+        bool hasErrors = !ok || m_CodeGen.HasErrors();
+        if (!hasErrors)
+            m_Module = std::move(mod);
         reply.ok = true;
-        reply.timeMs = res.timeMs;
-        reply.errors = std::move(res.errors);
+        reply.errors = CollectDiagnostics(m_Ast, m_CodeGen.Diagnostics());
         return reply;
     }
 
@@ -106,35 +158,58 @@ Session::StageReply Session::RunStage(std::string_view stageName)
             reply.fatal = "Stage Assemble requires loaded 'asm' input";
             return reply;
         }
-        auto res = m_VmStep.Assemble(m_Input);
-        if (!res.success)
+        auto mod = Zenith::CreateRef<Zenith::Module>();
+        std::string err;
+        auto t0 = Clock::now();
+        bool ok = Zenith::Assembler::Assemble(*mod, m_Input, &err);
+        reply.timeUs = ElapsedUs(t0);
+        if (!ok)
         {
-            reply.fatal = std::move(res.errorMessage);
+            reply.fatal = "Assembler error (" + err + ")";
             return reply;
         }
-        m_Module = std::move(res.module);
+        m_Module = std::move(mod);
         reply.ok = true;
-        reply.timeMs = res.timeMs;
         return reply;
     }
 
     if (stageName == "Execute")
     {
-        if (!m_Module)
+        if (!m_Module || !m_Module->HasEntry())
         {
-            reply.fatal = "Stage Execute requires compiled or assembled Module";
+            reply.fatal = "Stage Execute requires compiled or assembled Module with entry proto";
             return reply;
         }
-        auto res = m_VmStep.Execute(m_Module);
-        if (!res.success)
+        uint16_t entryId = m_Module->GetEntry();
+        uint8_t entryMaxRegs = m_Module->GetProto(entryId).MaxRegs;
+
+        m_State.Reset();
+        m_State.SetModule(m_Module);
+        m_State.Prepare(entryId);
+
+        auto t0 = Clock::now();
+        bool ok = Zenith::Executor::Execute(m_State);
+        reply.timeUs = ElapsedUs(t0);
+
+        m_VmResult = {};
+        if (!ok)
         {
-            reply.fatal = std::move(res.errorMessage);
-            return reply;
+            const Zenith::RuntimeError& err = m_State.GetError();
+            std::ostringstream trapOut;
+            trapOut << "TRAP: " << Zenith::RuntimeErrorToString(err.code)
+                    << " at Proto#" << err.proto_id << "[" << err.pc << "]";
+            m_VmResult.trapped = true;
+            m_VmResult.trapMessage = trapOut.str();
         }
-        reply.ok = true;
-        reply.timeMs = res.timeMs;
-        m_VmResult = std::move(res);
+        else
+        {
+            m_VmResult.regs.resize(entryMaxRegs);
+            for (uint8_t i = 0; i < entryMaxRegs; ++i)
+                m_VmResult.regs[i] = m_State.Reg(i).u64;
+        }
+
         m_HasVmResult = true;
+        reply.ok = true;
         return reply;
     }
 
@@ -153,7 +228,9 @@ Session::InspectReply Session::Inspect(std::string_view target)
             reply.fatal = "Inspect ast requires AST artifact";
             return reply;
         }
-        reply.data = AstStep::Dump(m_Ast, &reply.timeMs);
+        auto t0 = Clock::now();
+        reply.data = Zenith::Dumper::DumpAst(m_Ast, false);
+        reply.timeUs = ElapsedUs(t0);
         reply.ok = true;
         return reply;
     }
@@ -165,7 +242,9 @@ Session::InspectReply Session::Inspect(std::string_view target)
             reply.fatal = "Inspect types requires TypedAST artifact";
             return reply;
         }
-        reply.data = TypeCheckerStep::Dump(m_Ast, &reply.timeMs);
+        auto t0 = Clock::now();
+        reply.data = Zenith::Dumper::DumpAst(m_Ast, true);
+        reply.timeUs = ElapsedUs(t0);
         reply.ok = true;
         return reply;
     }
@@ -177,7 +256,9 @@ Session::InspectReply Session::Inspect(std::string_view target)
             reply.fatal = "Inspect disasm requires Module artifact";
             return reply;
         }
-        reply.data = CompileStep::DumpDisasm(*m_Module, &reply.timeMs);
+        auto t0 = Clock::now();
+        reply.data = TrimTrailingWhitespace(Zenith::Disassembler::Disassemble(*m_Module));
+        reply.timeUs = ElapsedUs(t0);
         reply.ok = true;
         return reply;
     }

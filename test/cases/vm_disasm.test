@@ -8,11 +8,9 @@ Ret     R0
 R0 = 42 (I32)
 
 // === EXPECTED DISASM ===
-; === Proto #0 Header ===
-; Params:   0
-; Max Regs: 4
-; Children: offset=0, count=0
-
-; === Instruction Listing (2) ===
-  [0000] LoadImm       R0, 42
-  [0001] Ret           R0
+.proto 0 entry
+.params 0
+.returns 0
+.regs 4
+LoadImm R0, 42
+Ret R0

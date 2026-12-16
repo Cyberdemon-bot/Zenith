@@ -18,6 +18,7 @@ from test.runner.testcase import (
     ErrorInfo,
     TestCase,
     build_updated_content,
+    format_sexpr,
     format_vm_result,
     load_test_case,
 )
@@ -308,6 +309,73 @@ class CliArgsTests(unittest.TestCase):
             with self.assertRaises(SystemExit) as ctx:
                 parse_args(["--update"])
         self.assertEqual(ctx.exception.code, 2)
+
+
+class SExprAndRoundTripTests(unittest.TestCase):
+    def test_format_sexpr_preserves_tuple_type_attrs(self) -> None:
+        compact = '(Program (FuncDecl :type (i64, (bool, f64)) (Identifier "f" :type (i64, (bool, f64)))))'
+        expected = (
+            "(Program\n"
+            "  (FuncDecl :type (i64, (bool, f64))\n"
+            '    (Identifier "f" :type (i64, (bool, f64)))\n'
+            "  )\n"
+            ")"
+        )
+        self.assertEqual(format_sexpr(compact), expected)
+        self.assertEqual(format_sexpr("ProgramNode"), "ProgramNode")
+
+    def test_disasm_assemble_bit_exact_round_trip(self) -> None:
+        worker_path = Path("build/macosx/arm64/release/TestWorker")
+        if not worker_path.exists():
+            self.skipTest("Release TestWorker binary not built")
+
+        src = (
+            "func divmod(a: i64, b: i64) -> (i64, i64) {\n"
+            "    return (a / b, a % b);\n"
+            "}\n"
+            "func main() -> i64 {\n"
+            "    let (q, r) = divmod(47, 5);\n"
+            "    let f = 3.5;\n"
+            "    return q * 10 + r + (f as i64);\n"
+            "}\n"
+        )
+        client = WorkerClient(worker_path)
+        try:
+            self.assertTrue(client.ensure_session()["ok"])
+            payload = src.encode("utf-8")
+            self.assertTrue(client.send(f"LOAD source {len(payload)}", payload=payload)["ok"])
+            for st in ("Parse", "TypeCheck", "Lower", "CodeGen", "Execute"):
+                rep = client.send(f"STAGE {st}")
+                self.assertTrue(rep["ok"], rep)
+                self.assertEqual(rep.get("errors", []), [])
+            disasm1 = client.send("INSPECT disasm")["data"]
+            vm1 = client.send("INSPECT vm")["regs"]
+
+            # Assemble the disassembled canonical ASM back into a fresh module
+            asm_bytes = disasm1.encode("utf-8")
+            self.assertTrue(client.send(f"LOAD asm {len(asm_bytes)}", payload=asm_bytes)["ok"])
+            rep = client.send("STAGE Assemble")
+            self.assertTrue(rep["ok"], rep)
+            disasm2 = client.send("INSPECT disasm")["data"]
+            self.assertEqual(disasm1, disasm2)
+
+            rep = client.send("STAGE Execute")
+            self.assertTrue(rep["ok"], rep)
+            vm2 = client.send("INSPECT vm")["regs"]
+            self.assertEqual(vm1, vm2)
+
+            # Negative Assembler hardening checks: .regs too small, empty proto, missing operands
+            for bad_asm in (
+                ".proto 0 entry\n.regs 1\nLoadImm R5, 1\nRet R5\n",
+                ".proto 0 entry\n.params 0\n",
+                ".proto 0 entry\nAdd.I64 R1\nRet R1\n",
+            ):
+                b = bad_asm.encode("utf-8")
+                self.assertTrue(client.send(f"LOAD asm {len(b)}", payload=b)["ok"])
+                bad_rep = client.send("STAGE Assemble")
+                self.assertFalse(bad_rep["ok"], bad_asm)
+        finally:
+            client.close()
 
 
 if __name__ == "__main__":

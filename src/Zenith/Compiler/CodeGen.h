@@ -105,14 +105,17 @@ namespace Zenith {
         void CompileCast(uint32_t node, uint8_t dst);
         void CompileCall(uint32_t node, uint8_t dst);
         void CompileBranch(uint32_t node, uint8_t dst);
-        uint8_t CompileOperand(uint32_t expr); 
+        uint8_t CompileOperand(uint32_t expr);
+        uint8_t CompileLhsOperand(uint32_t lhs_expr, uint32_t rhs_expr);
+        bool MayMutateVar(uint32_t node, std::string_view name) const;
+        bool IsDirectAssignSafe(uint32_t expr) const;
 
         // emitters
         uint32_t EmitJump(Opcode op, uint8_t reg);
         void PatchJump(uint32_t jmp_pc, uint32_t target_pc, uint32_t node);
         void EmitTruncIfNeeded(uint8_t reg, CTType type);
         void EmitLoadConst(uint8_t dst, Value val, uint32_t node);
-        void EmitIntConst(uint8_t dst, int64_t val, CTType type, uint32_t node);
+        void EmitIntConst(uint8_t dst, uint64_t bits, CTType type, uint32_t node);
         void EmitFloatConst(uint8_t dst, double val, CTType type, uint32_t node);
         void EmitCopy(uint8_t dst, uint8_t src, uint16_t slots);
         void EmitBinaryOp(Operator op, CTType op_ct, uint8_t dst, uint8_t lhs, uint8_t rhs);

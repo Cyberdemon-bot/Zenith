@@ -28,6 +28,8 @@ namespace Zenith {
         Token ReadString();
         Token ReadLabel();
 
+        constexpr bool IsAtEnd() const noexcept { return m_Pos >= m_Source.size(); }
+
         static constexpr bool IsDigit(char ch) { return ch >= '0' && ch <= '9'; }
         static constexpr bool IsLetter(char ch) { return ('a' <= ch && ch <= 'z') || ('A' <= ch && ch <= 'Z') || ch == '_'; }
         static constexpr bool IsAlnum(char ch) { return IsLetter(ch) || IsDigit(ch); }
