@@ -30,17 +30,33 @@ func main() -> i64 {
     let mixed: i64 = 'mix: if false {
         let a = 1;
         break 'mix a;
-    } else => 40;
-
-    let arrow_blk = if false => 0 else => 'eb: {
-        let b = 12;
-        break 'eb b + 8;
+    } else {
+        break 'mix 40;
     };
 
-    let wh_wrap = (a where [a = 10]) + 5;
-    let wh_if = if true => a else => b where [a = 2, b = 99];
+    let block_if = 'bi: if false {
+        break 'bi 0;
+    } else {
+        let t = 'eb: {
+            let v = 12;
+            break 'eb v + 8;
+        };
+        break 'bi t;
+    };
 
-    return r1 + r2 + r3 + tx + ty + mixed + arrow_blk + wh_wrap + wh_if;
+    let blk_wrap = 'ww: {
+        let a = 10;
+        break 'ww a + 5;
+    };
+    let block_else = 'wi: if true {
+        let a = 2;
+        break 'wi a;
+    } else {
+        let b = 99;
+        break 'wi b;
+    };
+
+    return r1 + r2 + r3 + tx + ty + mixed + block_if + blk_wrap + block_else;
 }
 
 // === EXPECTED VM ===

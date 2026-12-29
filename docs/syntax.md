@@ -1,8 +1,14 @@
 # Zenith Language Syntax Specification
 
-**Last updated:** 2026-12-16
+**Last updated:** 2026-12-30
 
 This document describes the concrete grammar and syntax of the Zenith programming language as implemented in the compiler parser.
+
+### Lexical Notes
+
+- Block comments `/* ... */` may nest. An unterminated block comment produces an `ILLEGAL` token at the line and column of the outermost opening `/*`, not at EOF.
+- Labels use a leading apostrophe (`'name`). The exact name `_` is reserved for wildcard discard and is rejected as a label declaration or reference.
+- `where` is not a keyword. It is an ordinary identifier until generic/trait bounds introduce it in Phase 5.
 
 ---
 
@@ -84,7 +90,7 @@ let (x, y): (i64, f64) = (1, 2.5);
 ```
 
 ### Patterns
-Patterns are structural templates (the syntactic dual of value constructors) that match, destructure, and bind values in `let` statements and `where` clauses (and `match` in Phase 4+).
+Patterns are structural templates (the syntactic dual of value constructors) that match, destructure, and bind values in `let` statements (and `match` in Phase 4+).
 
 ```ebnf
 pattern          := "mut"? IDENT
@@ -97,16 +103,16 @@ tuple_pattern    := "(" pattern "," ( pattern ( "," pattern )* ","? )? ")"
 
 *Notes:*
 * `()` is not a valid pattern; use `_` to discard `unit` values.
-* `_` is strictly reserved as a wildcard discard: permitted in patterns, function parameter discards (`func f(_: i64)`), and `for _ in iter`, and forbidden as an identifier, type name, declaration name, or assignment target.
-* `mut` is only permitted on `IDENT` inside `let` statements; it is disallowed on `_` and anywhere inside `where` bindings.
-* Optional type annotations are placed outside the pattern (`let pattern: Type = expr;`, `where [pattern: Type = expr]`), never nested inside `tuple_pattern`.
+* `_` is strictly reserved as a wildcard discard: permitted in patterns, function parameter discards (`func f(_: i64)`), and `for _ in iter`, and forbidden as an identifier, type name, declaration name, assignment target, or label.
+* `mut` is only permitted on `IDENT` inside `let` statements; it is disallowed on `_`.
+* Optional type annotations are placed outside the pattern (`let pattern: Type = expr;`), never nested inside `tuple_pattern`.
 
 ### Control Statements
-`break` and `continue` can optionally specify a target label to break out of or continue an outer enclosing loop (or labeled block for `break`). `break` can also optionally return an expression value, while `continue` takes no value and must be terminated immediately by `;`. When the label is omitted, they apply to the innermost enclosing loop.
+`break` and `continue` are loop-only control statements. Neither takes a value; both can optionally specify a target `LABEL` (targeting an enclosing `for` loop) and must be terminated immediately by `;`. When the label is omitted, they target the innermost enclosing `for` loop.
 
 ```ebnf
 return_stmt      := "return" expr? ";"
-break_stmt       := "break" LABEL? expr? ";"
+break_stmt       := "break" LABEL? ";"
 continue_stmt    := "continue" LABEL? ";"
 ```
 
@@ -114,9 +120,7 @@ continue_stmt    := "continue" LABEL? ";"
 ```zenith
 return (v.x, v.y);
 break;
-break 42;
 break 'loop;
-break 'outer 42;
 continue;
 continue 'loop;
 ```
@@ -143,7 +147,7 @@ items[0] *= 2;
 Only calls or block-like expressions (`{...}`, `if`, `for`, labeled expressions) are valid statements. Block-like expressions closed by `}` do not require a trailing semicolon.
 
 ```ebnf
-expr_stmt        := block_like_expr ( "where" "[" binding_list? "]" ";" | ";"? )
+expr_stmt        := block_like_expr ";"?
                   | call_expr ";"
 ```
 
@@ -254,8 +258,8 @@ block_expr       := "{" statement* "}"
 
 labeled_expr     := LABEL ":" ( block_expr | if_expr | for_expr )
 
-if_expr          := "if" expr ( "=>" expr_no_where | block_expr ) 
-                    ( "else" ( if_expr | "=>" expr_no_where | block_expr ) )?
+if_expr          := "if" expr block_expr
+                    ( "else" ( if_expr | block_expr ) )?
 
 for_expr         := "for" block_expr                             (* infinite loop *)
                   | "for" expr block_expr                        (* while loop *)
@@ -264,19 +268,17 @@ for_expr         := "for" block_expr                             (* infinite loo
 
 *Notes (Block-Like Expressions):*
 * Bare `struct_init` (`Foo { ... }`) and `new Foo { ... }` are disallowed directly inside `if` conditions, `for` conditions, and `for-in` iterables so `{` unambiguously starts the body block; wrap them in parentheses (`if (Foo { x: 1 }) { ... }`).
-* Directly after `=>`, an unlabeled `{ ... }` block is rejected (`=> 'label: { ... }` is permitted).
-* Arrow branches (`=> expr_no_where`) parse at `P_WHERE` precedence so `if c => a else => b where [a = 1, b = 2]` scopes `where` over the entire `if` expression. To attach `where` to a single branch, parenthesize it: `if c => (a where [a = 1]) else => b`.
+* `if` accepts **block bodies only**. Arrow `if` (`if cond => expr`) and `else =>` are currently disabled; `=>` is reserved for `match` in Phase 4. A bare block without `else` still has type `unit`.
+* Labels remain valid on `block_expr`, `if_expr`, and `for_expr`. `break` and `continue` only target `for` loops (without values); value-yielding from static block-like expressions (`block`, `if`) is migrating to `give`.
+* `where [...]` has been removed. `where` is lexed as an ordinary identifier until Phase 5.
 
 *Example:*
 ```zenith
-// Block & Label
-let v = 'outer: {
-    if ready { break 'outer 1; }
-    break 'outer 2;
-};
-
-// If expressions (arrow or block bodies)
-let a = if x > 0 => 1 else => 0;
+// Block & If statements
+{
+    let tmp = compute(x);
+    process(tmp);
+}
 if ready { process(x); } else if other { process(y); } else { process(z); }
 
 // For loops
@@ -290,15 +292,11 @@ for item in &mut list { process(item); }
 
 ### Infix Operations
 ```ebnf
-infix_op         := "where" "[" binding_list? "]"     (* scoped local bindings *)
-                  | binop
+infix_op         := binop
                   | "as" type_annotation              (* primitive cast *)
                   | "." IDENT                         (* field access *)
                   | "(" arg_list? ")"                 (* call *)
                   | "[" expr "]"                      (* index *)
-
-binding_list     := binding ( "," binding )* ","?
-binding          := pattern ( ":" type_annotation )? "=" expr
 
 arg_list         := expr ( "," expr )* ","?
 
@@ -310,17 +308,6 @@ binop            := "or"
                   | "*"  | "/"  | "%"
 ```
 
-*Notes (`where`):*
-* `where` is non-associative and terminal: neither another `where [...]` nor any infix/postfix operator (e.g., `+`, `as`, `.`, `()`, `[]`) may follow `]` directly without wrapping the `where` expression in parentheses (`(a where [a = 1]) + 2`).
-* An empty binding list (`expr where []`) is syntactically accepted and treated as a no-op.
-
-*Example (`where`):*
-```zenith
-return q * 10 + r where [(q, r) = divmod(a, b)];
-let dot = x * u + y * v where [(x, y) = p1, (u, v) = p2];
-let scaled = a + b where [(a, b): (i32, i32) = (1, 2)];
-```
-
 ---
 
 ## 5. Operator Precedence (Low to High)
@@ -330,14 +317,12 @@ Precedence is strictly enforced during expression climbing:
 | Level | Precedence Name | Operators | Associativity | Description |
 | :---: | :--- | :--- | :---: | :--- |
 | **0** | `P_LOWEST` | | | Lowest base precedence |
-| **1** | `P_WHERE` | `where [...]` | Non-assoc | Scoped local bindings |
-| **2** | `P_OR` | `or` | Left | Logical OR |
-| **3** | `P_AND` | `and` | Left | Logical AND |
-| **4** | `P_EQUALS` | `==`, `!=` | Left | Equality comparisons |
-| **5** | `P_LESSGREATER` | `<`, `<=`, `>`, `>=` | Left | Relational comparisons |
-| **6** | `P_SUM` | `+`, `-` | Left | Addition, subtraction |
-| **7** | `P_PRODUCT` | `*`, `/`, `%` | Left | Multiplication, division, remainder |
-| **8** | `P_CAST` | `as` | Left | Type cast (`expr as T`) |
-| **9** | `P_UNARY` | `!`, `-`, `*` (deref), `&`, `&mut`, `new`, `mut new` | Right | Unary prefix operators |
-| **10** | `P_CALL` | `.`, `(args)` | Left | Member access, function call |
-| **11** | `P_INDEX` | `[index]` | Left | Array / collection indexing |
+| **1** | `P_OR` | `or` | Left | Logical OR |
+| **2** | `P_AND` | `and` | Left | Logical AND |
+| **3** | `P_EQUALS` | `==`, `!=` | Left | Equality comparisons |
+| **4** | `P_LESSGREATER` | `<`, `<=`, `>`, `>=` | Left | Relational comparisons |
+| **5** | `P_SUM` | `+`, `-` | Left | Addition, subtraction |
+| **6** | `P_PRODUCT` | `*`, `/`, `%` | Left | Multiplication, division, remainder |
+| **7** | `P_CAST` | `as` | Left | Type cast (`expr as T`) |
+| **8** | `P_UNARY` | `!`, `-`, `*` (deref), `&`, `&mut`, `new`, `mut new` | Right | Unary prefix operators |
+| **9** | `P_POSTFIX` | `.`, `(args)`, `[index]` | Left | Member access, call, and indexing share one postfix level |

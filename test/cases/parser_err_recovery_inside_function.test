@@ -7,7 +7,7 @@ func f() {
 func ok() { return; }
 
 // === EXPECTED ERRORS ===
-2:13 '=>' takes a single expression; use '{ }' or '=>', not both
+2:10 Arrow 'if' is disabled; use a block: 'if cond { ... } else { ... }'
 
 // === EXPECTED AST ===
 (Program

@@ -1,0 +1,5 @@
+// === INPUT: SOURCE ===
+if x { } else => 1;
+
+// === EXPECTED ERRORS ===
+1:15 Arrow 'if' is disabled; use a block: 'if cond { ... } else { ... }'

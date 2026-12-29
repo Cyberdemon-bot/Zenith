@@ -1,0 +1,11 @@
+// === INPUT: SOURCE ===
+func main() {
+    '_: { }
+    break '_;
+    continue '_;
+}
+
+// === EXPECTED ERRORS ===
+2:5 Label '_' is reserved for wildcard discard
+3:11 Label '_' is reserved for wildcard discard
+4:14 Label '_' is reserved for wildcard discard

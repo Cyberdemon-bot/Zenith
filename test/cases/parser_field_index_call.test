@@ -4,6 +4,7 @@ func demo() {
     let first = list[0];
     let r = compute(1, x, "s");
     let chain = a.b[0].c(1, 2);
+    let chain2 = a.b(1)[0].c(2)(3)[4];
     user.age = 1;
     list[0] = 2;
     *slot = 3;
@@ -72,6 +73,39 @@ func demo() {
             (Integer 1)
             (Integer 2)
           )
+        )
+      )
+      (LetStmt
+        (IdentPattern :mut false
+          (Identifier "chain2")
+        )
+        (IndexExpr
+          (CallExpr
+            (CallExpr
+              (FieldAccess
+                (IndexExpr
+                  (CallExpr
+                    (FieldAccess
+                      (Identifier "a")
+                      (Identifier "b")
+                    )
+                    (ArgList
+                      (Integer 1)
+                    )
+                  )
+                  (Integer 0)
+                )
+                (Identifier "c")
+              )
+              (ArgList
+                (Integer 2)
+              )
+            )
+            (ArgList
+              (Integer 3)
+            )
+          )
+          (Integer 4)
         )
       )
       (AssignStmt

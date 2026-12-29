@@ -23,7 +23,11 @@ func greet() {
 func main() {
     let f = fact(5);
     let m = mix(10, 2.5, true);
-    let pick = if f > 10 => m else => 0.0;
+    let pick = 'v_pick: if f > 10 {
+        break 'v_pick m;
+    } else {
+        break 'v_pick 0.0;
+    };
     greet();
 }
 // === EXPECTED TYPES ===
@@ -177,13 +181,26 @@ func main() {
         (IdentPattern :mut false :type f32
           (Identifier "pick" :type f32)
         )
-        (IfExpr :type f32
-          (BinaryExpr :op ">" :type bool
-            (Identifier "f" :type i64)
-            (Integer 10 :type i64)
+        (LabeledExpr :type f32
+          (Label "v_pick")
+          (IfExpr :type f32
+            (BinaryExpr :op ">" :type bool
+              (Identifier "f" :type i64)
+              (Integer 10 :type i64)
+            )
+            (BlockExpr :type unit
+              (BreakStmt :type unit
+                (Label "v_pick")
+                (Identifier "m" :type f32)
+              )
+            )
+            (BlockExpr :type unit
+              (BreakStmt :type unit
+                (Label "v_pick")
+                (Decimal 0 :type f32)
+              )
+            )
           )
-          (Identifier "m" :type f32)
-          (Decimal 0 :type f32)
         )
       )
       (ExprStmt :type unit

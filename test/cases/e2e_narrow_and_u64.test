@@ -14,11 +14,19 @@ func main() -> i64 {
 
     let mut u: u64 = 0;
     u -= 1;
-    let u_gt = if u > (100 as u64) => 1 else => 0;
+    let u_gt = 'v_gt: if u > (100 as u64) {
+        break 'v_gt 1;
+    } else {
+        break 'v_gt 0;
+    };
     let u_div = (u / (1000000000000000000 as u64)) as i64;
     let u_rem = (u % (100 as u64)) as i64;
     u /= (2 as u64);
-    let u_half_ok = if u == (9223372036854775807 as u64) => 100 else => 0;
+    let u_half_ok = 'v_half: if u == (9223372036854775807 as u64) {
+        break 'v_half 100;
+    } else {
+        break 'v_half 0;
+    };
 
     let mut f: f32 = 4.0;
     f += 2.0;

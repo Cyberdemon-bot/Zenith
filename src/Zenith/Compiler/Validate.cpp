@@ -280,44 +280,6 @@ namespace Zenith {
                 });
                 ACTUAL(dst);
             }
-            case NodeType::WhereExpr:
-            {
-                uint32_t expr = n.data.where_expr.expr;
-                uint32_t bindings = n.data.where_expr.bindings;
-                uint32_t count = (bindings != ERROR_NODE) ? ListCount(bindings) : 0;
-
-                if (count == 0)
-                {
-                    if (bindings != ERROR_NODE) SetNodeType(bindings, CTType::Unit());
-                    ACTUAL(ValidateExpr(expr, expected, diag));
-                }
-
-                PushScope();
-                for (uint32_t i = 0; i < count; ++i)
-                {
-                    uint32_t b_idx = ListItem(bindings, i);
-                    const auto& b = m_Ast.nodes[b_idx].data.binding;
-
-                    if (b.pattern == ERROR_NODE)
-                    {
-                        ValidateExpr(b.value, CTType::Unknown());
-                        SetNodeType(b_idx, CTType::Error());
-                        continue;
-                    }
-
-                    CTType ann_type = (b.type != ERROR_NODE) ? ResolveTypeNode(b.type) : CTType::Unknown();
-                    CTType val_type = ValidateExpr(b.value, ann_type, DiagType::LetTypeMismatch);
-                    CTType bind_type = (b.type != ERROR_NODE) ? ann_type : val_type;
-
-                    bool ok = CheckPattern(b.pattern, bind_type, false);
-                    SetNodeType(b_idx, ok ? bind_type : CTType::Error());
-                }
-                SetNodeType(bindings, CTType::Unit());
-
-                CTType res = ValidateExpr(expr, expected, diag);
-                PopScope();
-                ACTUAL(res);
-            }
             case NodeType::BlockExpr: ACTUAL(CheckBlock(node, expected, "", true));
             case NodeType::IfExpr:    ACTUAL(CheckIf(node, expected));
             case NodeType::ForExpr:   ACTUAL(CheckFor(node, expected));
@@ -838,8 +800,8 @@ namespace Zenith {
             }
             case NodeType::BreakStmt:
             {
-                uint32_t label = n.data.break_stmt.label;
-                uint32_t value = n.data.break_stmt.value;
+                uint32_t label = n.data.loop_jmp.label;
+                uint32_t value = 0;
 
                 ControlTarget* target = FindBreak(label);
                 if (!target)
@@ -880,7 +842,7 @@ namespace Zenith {
             }
             case NodeType::ContinueStmt:
             {
-                uint32_t label = n.data.continue_stmt.label;
+                uint32_t label = n.data.loop_jmp.label;
                 ControlTarget* target = FindContinue(label);
                 if (!target)
                 {

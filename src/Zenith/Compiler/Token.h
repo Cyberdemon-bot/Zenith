@@ -18,7 +18,7 @@ namespace Zenith {
         ARROW, FATARROW, // ->, =>
 
         SEMICOLON, COLON, COMMA, LPAREN, RPAREN, LBRACE, RBRACE, LBRACKET, RBRACKET,
-        AS, BREAK, CLASS, CONTINUE, DYN, ELSE, FOR, FUNC, IF, LET, MATCH, MUT, NATIVE, NEW, PUB, RETURN, STRUCT, WHERE,
+        AS, BREAK, CLASS, CONTINUE, DYN, ELSE, FOR, FUNC, IF, LET, MATCH, MUT, NEW, PUB, RETURN, STRUCT,
         AND, OR, IN,
         FALSE, NULL_LIT, TRUE,
         COUNT
@@ -37,7 +37,7 @@ namespace Zenith {
 
         "SEMICOLON", "COLON", "COMMA", "LPAREN", "RPAREN", "LBRACE", "RBRACE", "LBRACKET", "RBRACKET",
 
-        "AS", "BREAK", "CLASS", "CONTINUE", "DYN", "ELSE", "FOR", "FUNC", "IF", "LET", "MATCH", "MUT", "NATIVE", "NEW", "PUB", "RETURN", "STRUCT", "WHERE",
+        "AS", "BREAK", "CLASS", "CONTINUE", "DYN", "ELSE", "FOR", "FUNC", "IF", "LET", "MATCH", "MUT", "NEW", "PUB", "RETURN", "STRUCT",
         "AND", "OR", "IN",
         "FALSE", "NULL", "TRUE"
     };

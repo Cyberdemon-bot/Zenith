@@ -5,7 +5,7 @@ if x { } else 5;
 if x => { y(); }
 
 // === EXPECTED ERRORS ===
-1:5 Expected '=>' or '{' after if condition
-2:16 Expected 'if', '=>', or '{' after 'else'
-3:15 Expected 'if', '=>', or '{' after 'else'
-4:9 '=>' takes a single expression; use '{ }' or '=>', not both
+1:5 Expected '{' after if condition
+2:6 Arrow 'if' is disabled; use a block: 'if cond { ... } else { ... }'
+3:15 Expected 'if' or '{' after 'else'
+4:6 Arrow 'if' is disabled; use a block: 'if cond { ... } else { ... }'

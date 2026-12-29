@@ -49,7 +49,11 @@ func main() -> i64 {
     let f20 = fib_mod(20, m);
     let f50_tail = fib_mod(50, m) % 100000;
 
-    return f50_tail + f20 + (if id_ok and mul_ok => 100000 else => 0);
+    return f50_tail + f20 + ('v_pow: if id_ok and mul_ok {
+        break 'v_pow 100000;
+    } else {
+        break 'v_pow 0;
+    });
 }
 
 // === EXPECTED VM ===

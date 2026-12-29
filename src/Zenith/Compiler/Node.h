@@ -64,7 +64,6 @@ namespace Zenith {
         BorrowExpr,
         NewExpr,
         StructInit, FieldInit, FieldInitList, TypeArgList,
-        WhereExpr, BindingList, Binding,
 
         LabeledExpr,
         BlockExpr,
@@ -104,8 +103,6 @@ namespace Zenith {
 
             struct { uint32_t name, fields; }                   struct_init;
             struct { uint32_t name, value; }                    field_init;
-            struct { uint32_t expr, bindings; }                 where_expr;
-            struct { uint32_t pattern, type, value; }           binding;
             struct { uint32_t target, member; }                 access;
             struct { uint32_t callee, args; }                   call;
             struct { uint32_t label, body; }                    labeled;
@@ -125,8 +122,7 @@ namespace Zenith {
             struct { uint32_t pattern, guard, body; }           match_arm;
 
             struct { uint32_t type, args; uint8_t is_mut; }     new_expr;
-            struct { uint32_t label, value; }                   break_stmt;
-            struct { uint32_t label; }                          continue_stmt;
+            struct { uint32_t label; }                          loop_jmp;
 
             struct { uint32_t cond, body; }                     for_expr;
             struct { uint32_t var, iterable, body; }            for_in;
@@ -153,7 +149,6 @@ namespace Zenith {
             case NodeType::BlockExpr:
             case NodeType::ArgList:
             case NodeType::FieldInitList:
-            case NodeType::BindingList:
             case NodeType::Tuple:
             case NodeType::TupleType:
             case NodeType::TuplePattern:

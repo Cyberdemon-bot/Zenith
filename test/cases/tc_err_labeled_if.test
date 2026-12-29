@@ -28,8 +28,10 @@ func main() {
         break 'h 2;
     };
 
-    let mixed_fall = 'm: if c => 10 else {
+    let mixed_fall = 'm: if c {
         let tmp = 1;
+    } else {
+        break 'm 10;
     };
 }
 
@@ -39,4 +41,4 @@ func main() {
 21:18 Break value type mismatch: expected 'unit', got 'i64'
 20:24 Let binding type mismatch: expected 'i64', got 'unit'
 26:12 Type mismatch: expected 'i64', got 'unit'
-30:34 Type mismatch: expected 'unit', got 'i64'
+33:18 Break value type mismatch: expected 'unit', got 'i64'

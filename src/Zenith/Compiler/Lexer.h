@@ -16,6 +16,7 @@ namespace Zenith {
     private:
         std::string_view m_Source;
         uint32_t m_Pos = 0, m_ReadPos = 0, m_Line = 1, m_LineStartPos = 0;
+        uint32_t m_CommentPos = 0, m_CommentLine = 1, m_CommentColumn = 1;
         char m_CurrChar = NONE_CHAR;
         bool m_HadUnterminatedComment = false;
 

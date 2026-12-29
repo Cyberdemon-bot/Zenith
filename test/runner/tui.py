@@ -26,6 +26,7 @@ from .reporter import (
     format_duration,
     format_wall_ms,
 )
+from .config import TestSelection
 from .testcase import (
     EXPECTED_AST_MARKER,
     EXPECTED_DISASM_MARKER,
@@ -724,6 +725,9 @@ class ZenithTestExplorer(App[int]):
         timeout_ms: int = 2000,
         unit: str = "auto",
         explicit_worker: str | None = None,
+        selection: TestSelection | None = None,
+        config_label: str | None = None,
+        skipped_count: int = 0,
     ) -> None:
         super().__init__()
         if not targets:
@@ -732,6 +736,9 @@ class ZenithTestExplorer(App[int]):
         self.project_root = project_root
         self.modes: list[str] = [m for m, _ in targets]
         self._explicit_worker = explicit_worker
+        self.selection = selection if selection is not None else TestSelection()
+        self.config_label = config_label
+        self.skipped_count = skipped_count
         self.view_mode: str = "release" if "release" in self.modes else self.modes[0]
         self.timeout_ms = timeout_ms
         self.unit = unit
@@ -874,7 +881,7 @@ class ZenithTestExplorer(App[int]):
                     for m, bin_path in new_bins.items():
                         self.workers_by_mode[m].restart(binary_path=bin_path)
 
-            cases = discover_test_cases(self.cases_dir)
+            cases = discover_test_cases(self.cases_dir, selection=self.selection)
             new_mode_results: dict[str, dict[str, TestRunResult]] = {}
             new_mode_wall_ms: dict[str, float] = {}
             for m in self.modes:
@@ -1029,6 +1036,10 @@ class ZenithTestExplorer(App[int]):
             f"view:{self.view_mode}" if len(self.modes) > 1 else f"mode:{self.view_mode}",
             f"unit:{self.unit}",
         ]
+        if self.config_label:
+            flags.append(f"config:{Path(self.config_label).name}")
+        if self.skipped_count:
+            flags.append(f"skipped:{self.skipped_count}")
         if self.failures_only:
             flags.append("FAILS ONLY")
 
@@ -1441,6 +1452,9 @@ def run_tui(
     timeout_ms: int = 2000,
     unit: str = "auto",
     explicit_worker: str | None = None,
+    selection: TestSelection | None = None,
+    config_label: str | None = None,
+    skipped_count: int = 0,
 ) -> int:
     app = ZenithTestExplorer(
         cases_dir=cases_dir,
@@ -1449,6 +1463,9 @@ def run_tui(
         timeout_ms=timeout_ms,
         unit=unit,
         explicit_worker=explicit_worker,
+        selection=selection,
+        config_label=config_label,
+        skipped_count=skipped_count,
     )
     try:
         app.run()

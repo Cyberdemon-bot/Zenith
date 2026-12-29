@@ -102,7 +102,9 @@ namespace Zenith {
             .nodes = m_Nodes,
             .tokens = m_Tokens,
             .extra = m_Extra,
-            .root = root
+            .root = root,
+            .node_types = {},
+            .lowerings = {}
         };
     }
 
@@ -249,6 +251,10 @@ namespace Zenith {
             case TokenType::AMPERSAND: return ParseBorrowExpr(CurrToken());
             case TokenType::MUT: return ParseMutExpr();
             case TokenType::NEW: return ParseNewExpr(CurrToken(), 0);
+            case TokenType::ILLEGAL:
+                if (curr.literal == "/*")
+                    return AddError("Unterminated block comment", ERROR_NODE, ErrorScope::Token, DiagType::InvalidSyntax);
+                return AddError("Unexpected token in prefix expression", ERROR_NODE, ErrorScope::Token, DiagType::UnexpectedToken);
             default: return AddError("Unexpected token in prefix expression", ERROR_NODE, ErrorScope::Token, DiagType::UnexpectedToken);
         }
     }
@@ -272,7 +278,6 @@ namespace Zenith {
             case TokenType::GTE:
             case TokenType::AND:
             case TokenType::OR: return ParseNumericExpr(left);
-            case TokenType::WHERE: return ParseWhereExpr(left);
             case TokenType::AS: return ParseCastExpr(left);
             case TokenType::DOT: return ParseFieldAccessExpr(left);
             case TokenType::LPAREN:  return ParseCallExpr(left);
@@ -295,7 +300,10 @@ namespace Zenith {
 
     uint32_t Parser::ParseLabeledExpr()
     {
-        uint32_t start = CurrToken(), end; NextToken();
+        uint32_t start = CurrToken(), end;
+        if (GetToken(start).literal == "_")
+            return AddError("Label '_' is reserved for wildcard discard", ERROR_NODE, ErrorScope::Token, DiagType::InvalidSyntax);
+        NextToken();
         if (!CurrTokenIs(TokenType::COLON)) 
             return AddError("Expected ':' after label");
         NextToken();
@@ -309,59 +317,6 @@ namespace Zenith {
         uint32_t label = PushNode(NodeType::Label, start);
         return PushNode(NodeType::LabeledExpr, start, end,
             { .labeled = { .label = label, .body = body } });
-    }
-
-    uint32_t Parser::ParseWhereExpr(uint32_t left)
-    {
-        if (GetNode(left).type == NodeType::WhereExpr)
-            return AddError("Chained 'where' clauses are not allowed; wrap the expression in parentheses", ERROR_NODE, ErrorScope::Token, DiagType::InvalidSyntax);
-
-        NextToken(); // consume 'where'
-        if (!CurrTokenIs(TokenType::LBRACKET))
-            return AddError("Expected '[' after 'where'", left);
-
-        StructLitScope allow(m_NoStructLit, false);
-        uint32_t bindings = ParseDelimitedList(
-            NodeType::BindingList,
-            TokenType::RBRACKET,
-            TokenType::COMMA,
-            [this]() { return ParseBinding(); },
-            "Expected ',' or ']' in where bindings"
-        );
-        if (bindings == ERROR_NODE) return ERROR_NODE;
-
-        if (CurrTokenIs(TokenType::WHERE))
-            return AddError("Chained 'where' clauses are not allowed; wrap the expression in parentheses", ERROR_NODE, ErrorScope::Token, DiagType::InvalidSyntax);
-        if (GetPrecedence(GetCurrToken().type) > PrecedenceType::P_LOWEST)
-            return AddError("Operators cannot follow a 'where' clause; wrap the expression in parentheses", ERROR_NODE, ErrorScope::Token, DiagType::InvalidSyntax);
-
-        return PushNode(NodeType::WhereExpr, GetNode(left).start_token, GetNode(bindings).end_token,
-            { .where_expr = { .expr = left, .bindings = bindings } });
-    }
-
-    uint32_t Parser::ParseBinding()
-    {
-        uint32_t pattern = ParsePattern(false);
-        if (pattern == ERROR_NODE) return ERROR_NODE;
-
-        uint32_t type_annot = ERROR_NODE;
-        if (CurrTokenIs(TokenType::COLON))
-        {
-            NextToken();
-            type_annot = ParseTypeAnnotation();
-            if (type_annot == ERROR_NODE) return ERROR_NODE;
-        }
-
-        uint32_t ref_node = (type_annot != ERROR_NODE) ? type_annot : pattern;
-        if (!CurrTokenIs(TokenType::EQ))
-            return AddError("Expected '=' in where binding", ref_node);
-        NextToken(); // consume '='
-
-        uint32_t value = ParseExpr(PrecedenceType::P_LOWEST);
-        if (value == ERROR_NODE) return ERROR_NODE;
-
-        return PushNode(NodeType::Binding, GetNode(pattern).start_token, GetNode(value).end_token,
-            { .binding = { .pattern = pattern, .type = type_annot, .value = value } });
     }
 
     uint32_t Parser::ParsePattern(bool allow_mut)
@@ -592,14 +547,6 @@ namespace Zenith {
             { .field_init = { .name = name, .value = value } });
     }
 
-    uint32_t Parser::ParseArrowBody()
-    {
-        NextToken(); // consume '=>'
-        if (CurrTokenIs(TokenType::LBRACE))
-            return AddError("'=>' takes a single expression; use '{ }' or '=>', not both", ERROR_NODE, ErrorScope::Token, DiagType::InvalidSyntax);
-        return ParseExpr(PrecedenceType::P_WHERE);
-    }
-
     uint32_t Parser::ParseBlockExpr()
     {
         DepthGuard guard(m_Depth);
@@ -639,9 +586,10 @@ namespace Zenith {
         if (cond == ERROR_NODE) return ERROR_NODE;
 
         uint32_t then_branch = ERROR_NODE;
-        if (CurrTokenIs(TokenType::FATARROW)) then_branch = ParseArrowBody();
-        else if (CurrTokenIs(TokenType::LBRACE)) then_branch = ParseBlockExpr();
-        else return AddError("Expected '=>' or '{' after if condition", cond);
+        if (CurrTokenIs(TokenType::FATARROW))
+            return AddError("Arrow 'if' is disabled; use a block: 'if cond { ... } else { ... }'", cond, ErrorScope::Token, DiagType::InvalidSyntax);
+        if (CurrTokenIs(TokenType::LBRACE)) then_branch = ParseBlockExpr();
+        else return AddError("Expected '{' after if condition", cond);
 
         if (then_branch == ERROR_NODE) return ERROR_NODE;
 
@@ -651,8 +599,9 @@ namespace Zenith {
             NextToken(); // consume 'else'
             if (CurrTokenIs(TokenType::IF)) else_branch = ParseIfExpr();
             else if (CurrTokenIs(TokenType::LBRACE)) else_branch = ParseBlockExpr();
-            else if (CurrTokenIs(TokenType::FATARROW)) else_branch = ParseArrowBody();
-            else return AddError("Expected 'if', '=>', or '{' after 'else'");
+            else if (CurrTokenIs(TokenType::FATARROW))
+                return AddError("Arrow 'if' is disabled; use a block: 'if cond { ... } else { ... }'", ERROR_NODE, ErrorScope::Token, DiagType::InvalidSyntax);
+            else return AddError("Expected 'if' or '{' after 'else'");
 
             if (else_branch == ERROR_NODE) return ERROR_NODE;
         }
@@ -756,11 +705,6 @@ namespace Zenith {
         bool block_like = IsBlockLikeStart(GetCurrToken().type);
         uint32_t expr = block_like ? ParseBlockLikeExpr() : ParseExpr(PrecedenceType::P_LOWEST);
         if (expr == ERROR_NODE) return ERROR_NODE;
-        if (block_like && CurrTokenIs(TokenType::WHERE))
-        {
-            expr = ParseWhereExpr(expr);
-            if (expr == ERROR_NODE) return ERROR_NODE;
-        }
         if (!block_like)
         {
             Operator compound_op = Operator::Add;
@@ -846,54 +790,16 @@ namespace Zenith {
         return PushNode(NodeType::ReturnStmt, ret_tok, end, { .child = expr });
     }
 
+    
     uint32_t Parser::ParseBreakStmt()
-    {   
-        uint32_t break_tok = CurrToken(); NextToken(); // consume 'break'
-        uint32_t label = ERROR_NODE, value = ERROR_NODE;
-
-        if (CurrTokenIs(TokenType::LABEL))
-        {
-            label = PushNode(NodeType::Label, CurrToken());
-            NextToken();
-        }
-
-        if (!CurrTokenIs(TokenType::SEMICOLON))
-        {
-            value = ParseExpr(PrecedenceType::P_LOWEST);
-            if (value == ERROR_NODE) return ERROR_NODE;
-        }
-
-        if (!CurrTokenIs(TokenType::SEMICOLON)) 
-        {
-            uint32_t ref = (value != ERROR_NODE) ? value : label;
-            return AddError("Expected ';' after break statement", ref, ErrorScope::TokenBefore);
-        }
-
-        uint32_t end = CurrToken(); NextToken(); // consume ';'
-
-        return PushNode(NodeType::BreakStmt, break_tok, end,
-            { .break_stmt = { .label = label, .value = value } });
+    {
+        return ParseLoopJmp(true);
     }
 
 
     uint32_t Parser::ParseContinueStmt()
     {
-        uint32_t cont_tok = CurrToken(), end; NextToken();
-        uint32_t label = ERROR_NODE;
-
-        if (CurrTokenIs(TokenType::LABEL))
-        {
-            label = PushNode(NodeType::Label, CurrToken());
-            NextToken();
-        }
-
-        if (!CurrTokenIs(TokenType::SEMICOLON)) 
-        {
-            return AddError("Expected ';' after continue statement", label, ErrorScope::TokenBefore);
-        }
-        end = CurrToken(); NextToken();
-        return PushNode(NodeType::ContinueStmt, cont_tok, end,
-            { .continue_stmt = { .label = label } });
+        return ParseLoopJmp(false);
     }
 
     // declarations
@@ -1116,6 +1022,34 @@ namespace Zenith {
             "Expected ',' or ')' in tuple type"
         );
     }
+
+    uint32_t Parser::ParseLoopJmp(bool is_break)
+    {
+        uint32_t start = CurrToken(); NextToken();
+        uint32_t label = ERROR_NODE;
+
+        if (CurrTokenIs(TokenType::LABEL))
+        {
+            if (GetCurrToken().literal == "_")
+                return AddError("Label '_' is reserved for wildcard discard", ERROR_NODE,
+                                ErrorScope::Token, DiagType::InvalidSyntax);
+            label = PushNode(NodeType::Label, CurrToken());
+            NextToken();
+        }
+
+        if (!CurrTokenIs(TokenType::SEMICOLON))
+        {
+            std::string_view msg = is_break
+                ? "Expected ';' after break statement"
+                : "Expected ';' after continue statement";
+            return AddError(msg, label, ErrorScope::TokenBefore);
+        }
+
+        uint32_t end = CurrToken(); NextToken();
+        return PushNode(is_break ? NodeType::BreakStmt : NodeType::ContinueStmt, start, end,
+                        { .loop_jmp = { .label = label } });
+    }
+
 
     // other
     bool Parser::IsStructInitAhead() const

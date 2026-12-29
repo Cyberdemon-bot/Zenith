@@ -11,7 +11,11 @@ func main() -> i64 {
     x = true and !x;
     let mut y = true;
     y = false or y;
-    let sc_ok = if x and y => 1 else => 0;
+    let sc_ok = 'v_sc: if x and y {
+        break 'v_sc 1;
+    } else {
+        break 'v_sc 0;
+    };
 
     // 2. AssignStmt torn-tuple prevention on early break
     let mut t = (10, 20);
@@ -22,7 +26,11 @@ func main() -> i64 {
         });
     }
     let (tx, ty) = t;
-    let torn_ok = if tx == 10 and ty == 20 => 10 else => 0;
+    let torn_ok = 'v_torn: if tx == 10 and ty == 20 {
+        break 'v_torn 10;
+    } else {
+        break 'v_torn 0;
+    };
 
     // 3. Saturating float -> i8 / u8 / i16 / u16
     let pos_inf = 1.0 / 0.0;
@@ -31,7 +39,7 @@ func main() -> i64 {
     let pos_inf32 = 1.0 as f32 / (0.0 as f32);
     let neg_inf32 = -1.0 as f32 / (0.0 as f32);
 
-    let sat_ok = if (pos_inf as i8) == (127 as i8) and
+    let sat_ok = 'v_sat: if (pos_inf as i8) == (127 as i8) and
                     (neg_inf as i8) == (-128 as i8) and
                     (nan_val as i8) == (0 as i8) and
                     (300.0 as u8) == (255 as u8) and
@@ -41,21 +49,36 @@ func main() -> i64 {
                     (100000.0 as u16) == (65535 as u16) and
                     (pos_inf32 as i8) == (127 as i8) and
                     (neg_inf32 as i16) == (-32768 as i16) and
-                    (pos_inf32 as u16) == (65535 as u16)
-                 => 100 else => 0;
+                    (pos_inf32 as u16) == (65535 as u16) {
+        break 'v_sat 100;
+    } else {
+        break 'v_sat 0;
+    };
 
-    // 4. where scopes over entire if-else expression and statement
-    let w_if = if false => a else => b where [a = 10, b = 20];
-    if true => noop_arg(u) else => noop_arg(v) where [u = 1, v = 2];
+    // 4. Block-form value if and statement if
+    let w_if = 'v_if: if false {
+        break 'v_if 10;
+    } else {
+        break 'v_if 20;
+    };
+    if true { noop_arg(1); } else { noop_arg(2); }
 
     // 5. Wildcard parameters + 'native' as ordinary identifier + decimal underflow + small signed div/rem
     let native = 7;
     let mid_val = pick_mid(999, native, (1, 2));
-    let uf_ok = if 1e-400 == 0.0 => 1000 else => 0;
+    let uf_ok = 'v_uf: if 1e-400 == 0.0 {
+        break 'v_uf 1000;
+    } else {
+        break 'v_uf 0;
+    };
 
     let d8 = (-128 as i8) / (2 as i8);
     let r16 = (-32768 as i16) % (3 as i16);
-    let small_ok = if d8 == (-64 as i8) and r16 == (-2 as i16) => 10000 else => 0;
+    let small_ok = 'v_small: if d8 == (-64 as i8) and r16 == (-2 as i16) {
+        break 'v_small 10000;
+    } else {
+        break 'v_small 0;
+    };
 
     return sc_ok + torn_ok + sat_ok + w_if + mid_val + uf_ok + small_ok;
 }

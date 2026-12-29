@@ -1,6 +1,6 @@
 # Zenith Test Infrastructure
 
-**Last updated:** 2026-12-16
+**Last updated:** 2026-12-28
 
 Zenith separates test execution into a zero-dependency C++ **`TestWorker`** binary and a Python **`test/runner/`** orchestrator supporting both a headless CLI (`--no-ui`) and an interactive Textual TUI.
 
@@ -50,7 +50,7 @@ Requires a Python environment with `rich` and `textual` installed (e.g. `.venv`)
 .venv/bin/python test/runner --unit us --build
 ```
 
-- **Shared startup options (TUI & `--no-ui`):** `--unit {auto,us,ms}`, `-t/--timeout MS` (default `2000`, `0` disables), `-b/--build`, `--worker PATH`.
+- **Shared startup options (TUI & `--no-ui`):** `--config PATH`, `--no-config`, `--unit {auto,us,ms}`, `-t/--timeout MS` (default `2000`, `0` disables), `-b/--build`, `--worker PATH`.
 - **TUI keybindings:**
   - `j` / `k` or `↑` / `↓`: navigate test tree
   - `/`: filter tests (`Esc` returns focus to tree)
@@ -80,6 +80,38 @@ python3 test/runner --no-ui --dump -f tc_functions_and_calls
 - `--fail-fast`: stop on first failure
 - `--no-color`: disable ANSI colors
 - `--save PATH`: save plain-text report to file
+
+### Runner Configuration (`runner.toml`)
+
+Both the TUI and headless CLI load `test/runner.toml` if it exists. Use `--config PATH` to select another file or `--no-config` to ignore project configuration. Config is read and validated before test discovery, worker build, or execution.
+
+```toml
+version = 1
+
+[selection]
+# Empty/omitted include = all tests. Patterns are case-sensitive globs
+# matched against the test ID (path relative to the test dir, without .test).
+include = ["parser_*", "tc_*", "e2e_*"]
+exclude = ["e2e_stack_grow"]
+
+[run]
+# Subset of ["debug", "release"]; default is both.
+modes = ["release"]
+timeout_ms = 2000
+
+[output]
+# auto | us | ms
+unit = "us"
+```
+
+Rules:
+- `version = 1` is required. Unknown keys, wrong types, unsupported modes, and invalid values are hard errors.
+- `exclude` is applied after `include`; a test matching both is skipped.
+- If a configured selection matches zero tests, the runner exits with an error instead of reporting success.
+- Precedence is built-in defaults < config < explicit CLI flags. `-f/--filter` replaces the config selection for that run, so a blacklisted test can still be run explicitly by name/filter.
+- `--worker PATH` overrides `run.modes` because an explicit worker binary is used directly.
+- `--update`, `--dump`, `--save`, `--build`, and `--jobs` remain explicit CLI actions and are not read from config.
+- In CLI mode the effective config and selected/skipped counts are printed; `--verbose` lists each skipped test with its reason. The TUI shows config and skipped counts in its header.
 
 ---
 

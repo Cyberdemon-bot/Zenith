@@ -1,0 +1,36 @@
+// === INPUT: SOURCE ===
+func main() {
+    let where = 1;
+    let x = where + 2;
+    let _ = x;
+}
+// === EXPECTED AST ===
+(Program
+  (FuncDecl
+    (FuncSign
+      (Identifier "main")
+      (ArgList)
+    )
+    (BlockExpr
+      (LetStmt
+        (IdentPattern :mut false
+          (Identifier "where")
+        )
+        (Integer 1)
+      )
+      (LetStmt
+        (IdentPattern :mut false
+          (Identifier "x")
+        )
+        (BinaryExpr :op "+"
+          (Identifier "where")
+          (Integer 2)
+        )
+      )
+      (LetStmt
+        (Wildcard)
+        (Identifier "x")
+      )
+    )
+  )
+)

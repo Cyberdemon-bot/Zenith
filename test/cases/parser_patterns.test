@@ -1,0 +1,143 @@
+// === INPUT: SOURCE ===
+func main() {
+    let a = 1;
+    let mut b: i64 = 2;
+    let _ = 3;
+    let (q, r) = divmod(10, 3);
+    let (mut x, _) = pair;
+    let (u, (v, w)): (i64, (bool, f64)) = nested;
+    let (single,) = one;
+    let (grouped) = val;
+
+    let t_group: (i64) = 1;
+    let t_single: (i64,) = (1,);
+    let t_pair: (i64, (bool, f64)) = (1, (true, 2.5));
+}
+// === EXPECTED AST ===
+(Program
+  (FuncDecl
+    (FuncSign
+      (Identifier "main")
+      (ArgList)
+    )
+    (BlockExpr
+      (LetStmt
+        (IdentPattern :mut false
+          (Identifier "a")
+        )
+        (Integer 1)
+      )
+      (LetStmt
+        (IdentPattern :mut true
+          (Identifier "b")
+        )
+        (NamedType "i64")
+        (Integer 2)
+      )
+      (LetStmt
+        (Wildcard)
+        (Integer 3)
+      )
+      (LetStmt
+        (TuplePattern
+          (IdentPattern :mut false
+            (Identifier "q")
+          )
+          (IdentPattern :mut false
+            (Identifier "r")
+          )
+        )
+        (CallExpr
+          (Identifier "divmod")
+          (ArgList
+            (Integer 10)
+            (Integer 3)
+          )
+        )
+      )
+      (LetStmt
+        (TuplePattern
+          (IdentPattern :mut true
+            (Identifier "x")
+          )
+          (Wildcard)
+        )
+        (Identifier "pair")
+      )
+      (LetStmt
+        (TuplePattern
+          (IdentPattern :mut false
+            (Identifier "u")
+          )
+          (TuplePattern
+            (IdentPattern :mut false
+              (Identifier "v")
+            )
+            (IdentPattern :mut false
+              (Identifier "w")
+            )
+          )
+        )
+        (TupleType
+          (NamedType "i64")
+          (TupleType
+            (NamedType "bool")
+            (NamedType "f64")
+          )
+        )
+        (Identifier "nested")
+      )
+      (LetStmt
+        (TuplePattern
+          (IdentPattern :mut false
+            (Identifier "single")
+          )
+        )
+        (Identifier "one")
+      )
+      (LetStmt
+        (IdentPattern :mut false
+          (Identifier "grouped")
+        )
+        (Identifier "val")
+      )
+      (LetStmt
+        (IdentPattern :mut false
+          (Identifier "t_group")
+        )
+        (NamedType "i64")
+        (Integer 1)
+      )
+      (LetStmt
+        (IdentPattern :mut false
+          (Identifier "t_single")
+        )
+        (TupleType
+          (NamedType "i64")
+        )
+        (Tuple
+          (Integer 1)
+        )
+      )
+      (LetStmt
+        (IdentPattern :mut false
+          (Identifier "t_pair")
+        )
+        (TupleType
+          (NamedType "i64")
+          (TupleType
+            (NamedType "bool")
+            (NamedType "f64")
+          )
+        )
+        (Tuple
+          (Integer 1)
+          (Tuple
+            (Bool true)
+            (Decimal 2.5)
+          )
+        )
+      )
+    )
+  )
+)

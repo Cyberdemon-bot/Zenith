@@ -37,9 +37,6 @@ namespace {
             case NodeType::StructInit:      return "StructInit";
             case NodeType::FieldInit:       return "FieldInit";
             case NodeType::FieldInitList:   return "FieldInitList";
-            case NodeType::WhereExpr:       return "WhereExpr";
-            case NodeType::BindingList:     return "BindingList";
-            case NodeType::Binding:         return "Binding";
             case NodeType::LabeledExpr:     return "LabeledExpr";
             case NodeType::BlockExpr:       return "BlockExpr";
             case NodeType::IfExpr:          return "IfExpr";
@@ -163,10 +160,8 @@ namespace {
             case NodeType::NewExpr:       child(node.data.new_expr.type); child(node.data.new_expr.args); break;
             case NodeType::StructInit:    child(node.data.struct_init.name); child(node.data.struct_init.fields); break;
             case NodeType::FieldInit:     child(node.data.field_init.name); child(node.data.field_init.value); break;
-            case NodeType::WhereExpr:     child(node.data.where_expr.expr); child(node.data.where_expr.bindings); break;
-            case NodeType::Binding:       child(node.data.binding.pattern); child(node.data.binding.type); child(node.data.binding.value); break;
-            case NodeType::BreakStmt:     child(node.data.break_stmt.label); child(node.data.break_stmt.value); break;
-            case NodeType::ContinueStmt:  child(node.data.continue_stmt.label); break;
+            case NodeType::BreakStmt:
+            case NodeType::ContinueStmt:  child(node.data.loop_jmp.label); break;
             case NodeType::LabeledExpr:   child(node.data.labeled.label); child(node.data.labeled.body); break;
             case NodeType::MatchArm:      child(node.data.match_arm.pattern); child(node.data.match_arm.guard); child(node.data.match_arm.body); break;
             case NodeType::NamedType:     child(node.data.named_type.args); break;
@@ -175,7 +170,6 @@ namespace {
             case NodeType::BlockExpr:
             case NodeType::ArgList:
             case NodeType::FieldInitList:
-            case NodeType::BindingList:
             case NodeType::Tuple:
             case NodeType::TupleType:
             case NodeType::TuplePattern:

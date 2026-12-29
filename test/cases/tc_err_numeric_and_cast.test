@@ -4,14 +4,18 @@ func main() {
     let neg_unsigned: u8 = 5;
     let bad_neg = -neg_unsigned;
     let bad_cast = 3.14 as bool;
-    let bad_if = if 123 => 1 else => 2.5;
+    let bad_if = 'v_bad: if 123 {
+        break 'v_bad 1;
+    } else {
+        break 'v_bad 2.5;
+    };
 }
 // === EXPECTED ERRORS ===
 2:24 Literal out of range for 'u8'
-6:21 Type mismatch: expected 'bool', got 'i64'
+6:29 Type mismatch: expected 'bool', got 'i64'
 4:19 Invalid operand type 'u8' for operator '-'
 5:20 Invalid type cast from 'f64' to 'bool'
-6:38 Type mismatch: expected 'i64', got 'f64'
+9:22 Break value type mismatch: expected 'i64', got 'f64'
 
 // === EXPECTED TYPES ===
 (Program
@@ -56,10 +60,23 @@ func main() {
         (IdentPattern :mut false :type i64
           (Identifier "bad_if" :type i64)
         )
-        (IfExpr :type i64
-          (Integer 123 :type <error>)
-          (Integer 1 :type i64)
-          (Decimal 2.5 :type i64)
+        (LabeledExpr :type i64
+          (Label "v_bad")
+          (IfExpr :type i64
+            (Integer 123 :type <error>)
+            (BlockExpr :type unit
+              (BreakStmt :type unit
+                (Label "v_bad")
+                (Integer 1 :type i64)
+              )
+            )
+            (BlockExpr :type unit
+              (BreakStmt :type unit
+                (Label "v_bad")
+                (Decimal 2.5 :type i64)
+              )
+            )
+          )
         )
       )
     )

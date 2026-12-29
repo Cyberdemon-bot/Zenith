@@ -13,7 +13,6 @@ func main() {
 
     let (m, (n, o)) = (1, 2);
     let (dup, dup) = (1, 2);
-    let wdup = wx where [wx = 1, wx = 2];
 
     let cast1 = (1, 2) as (i64, i64);
     let cast2 = (1, 2) as i64;
@@ -29,17 +28,16 @@ func main() {
 7:9 Cannot unpack type '(i32, i32)' into 3-element tuple pattern
 11:9 Cannot unpack type 'i64' into 2-element tuple pattern
 14:15 Redeclared identifier 'dup'
-15:34 Redeclared identifier 'wx'
-24:5 Cannot assign twice to immutable variable 'imm'
+23:5 Cannot assign twice to immutable variable 'imm'
 2:33 Let binding type mismatch: expected '(i32, i32)', got '(i64, i64, i64)'
 5:9 Cannot unpack type '(i64, i64, i64)' into 2-element tuple pattern
 9:18 Cannot unpack type 'i64' into 2-element tuple pattern
 13:27 Cannot unpack type 'i64' into 2-element tuple pattern
-17:17 Invalid type cast from '(i64, i64)' to '(i64, i64)'
-18:17 Invalid type cast from '(i64, i64)' to 'i64'
-19:18 Invalid operand type '(i64, i64)' for operator '<'
-20:19 Invalid operand type '(i64, i64)' for operator '+'
-21:19 Invalid operand type '(i64, i64)' for operator '-'
+16:17 Invalid type cast from '(i64, i64)' to '(i64, i64)'
+17:17 Invalid type cast from '(i64, i64)' to 'i64'
+18:18 Invalid operand type '(i64, i64)' for operator '<'
+19:19 Invalid operand type '(i64, i64)' for operator '+'
+20:19 Invalid operand type '(i64, i64)' for operator '-'
 
 // === EXPECTED TYPES ===
 (Program
@@ -178,28 +176,6 @@ func main() {
         (Tuple :type (i64, i64)
           (Integer 1 :type i64)
           (Integer 2 :type i64)
-        )
-      )
-      (LetStmt :type i64
-        (IdentPattern :mut false :type i64
-          (Identifier "wdup" :type i64)
-        )
-        (WhereExpr :type i64
-          (Identifier "wx" :type i64)
-          (BindingList :type unit
-            (Binding :type i64
-              (IdentPattern :mut false :type i64
-                (Identifier "wx" :type i64)
-              )
-              (Integer 1 :type i64)
-            )
-            (Binding :type <error>
-              (IdentPattern :mut false :type <error>
-                (Identifier "wx" :type <error>)
-              )
-              (Integer 2 :type i64)
-            )
-          )
         )
       )
       (LetStmt :type (i64, i64)

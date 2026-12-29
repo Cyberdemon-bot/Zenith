@@ -38,7 +38,11 @@ func main() -> i64 {
     let crt_ok = (x123, m123) == (23, 105);
 
     return x123 * 1000 + m123 + inv1
-         + (if bezout_ok and inv_ok and crt_ok => 100000 else => 0);
+         + ('v_ext: if bezout_ok and inv_ok and crt_ok {
+             break 'v_ext 100000;
+         } else {
+             break 'v_ext 0;
+         });
 }
 
 // === EXPECTED VM ===

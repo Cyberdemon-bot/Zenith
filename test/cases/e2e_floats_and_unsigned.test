@@ -7,7 +7,11 @@ func main() -> i64 {
 
     let big_u32: u32 = 3000000000;
     let small_u32: u32 = 100;
-    let u_cmp = if big_u32 > small_u32 => 1 else => 0; // 1 (requires unsigned Lt.U32)
+    let u_cmp = 'v_ucmp: if big_u32 > small_u32 {
+        break 'v_ucmp 1;
+    } else {
+        break 'v_ucmp 0;
+    }; // 1 (requires unsigned Lt.U32)
     let u_div = (big_u32 / 1000000000) as i64;         // 3
     let u_rem = ((25 as u32) % (7 as u32)) as i64;     // 4
 
@@ -20,7 +24,11 @@ func main() -> i64 {
     let f1: f64 = 12.5;
     let f2: f64 = -2.5;
     let f_div = f1 / (-f2);       // 5.0
-    let f_cmp = if f_div == 5.0 => 10 else => 0; // 10
+    let f_cmp = 'v_fcmp: if f_div == 5.0 {
+        break 'v_fcmp 10;
+    } else {
+        break 'v_fcmp 0;
+    }; // 10
 
     let f3: f32 = 3.5;
     let f4: f32 = 2.0;

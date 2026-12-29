@@ -41,8 +41,16 @@ func main() -> i64 {
             + classify(7) * 100
             + classify(99) * 1000;
 
-    let (ta, tb) = if found == 8 => (10, 20) else => (1, 2);
-    let (tc, td) = if found == 9 => (1, 2) else => (30, 40);
+    let (ta, tb) = 'v_t1: if found == 8 {
+        break 'v_t1 (10, 20);
+    } else {
+        break 'v_t1 (1, 2);
+    };
+    let (tc, td) = 'v_t2: if found == 9 {
+        break 'v_t2 (1, 2);
+    } else {
+        break 'v_t2 (30, 40);
+    };
 
     let mut trace: i64 = 0;
     let b1 = true and ('s1: { trace = trace * 10 + 1; break 's1 true; });
@@ -50,7 +58,11 @@ func main() -> i64 {
     let b3 = false or ('s3: { trace = trace * 10 + 3; break 's3 true; });
     let b4 = true or ('s4: { trace = trace * 10 + 4; break 's4 false; });
     let b5 = (b1 and !b2) or ('s5: { trace = trace * 10 + 5; break 's5 false; });
-    let sc_ok = if b1 and !b2 and b3 and b4 and b5 => 10000 else => 0;
+    let sc_ok = 'v_sc: if b1 and !b2 and b3 and b4 and b5 {
+        break 'v_sc 10000;
+    } else {
+        break 'v_sc 0;
+    };
 
     return outer_hits + inner_sum + found + cls + (ta + tb + tc + td) + trace + sc_ok;
 }

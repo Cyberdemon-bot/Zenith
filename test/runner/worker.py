@@ -9,7 +9,7 @@ import subprocess
 import sys
 import threading
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
 
 class WorkerError(Exception):
@@ -177,6 +177,7 @@ def resolve_worker_binaries(
     explicit_path: str | None = None,
     build_first: bool = False,
     project_root: Path | None = None,
+    modes: Sequence[str] = DEFAULT_MODES,
 ) -> list[tuple[str, Path]]:
     if explicit_path:
         path = Path(explicit_path)
@@ -184,7 +185,7 @@ def resolve_worker_binaries(
             raise FileNotFoundError(f"TestWorker binary not found: {path}")
         return [("custom", path)]
 
-    requested = list(DEFAULT_MODES)
+    requested = list(modes)
 
     if build_first:
         built = build_worker_modes(requested, project_root=project_root, capture_output=False)
@@ -204,7 +205,7 @@ def resolve_worker_binaries(
         missing_desc = "\n".join(f"  - {m}: {p}" for m, p in missing)
         raise FileNotFoundError(
             f"Missing TestWorker binary(ies):\n{missing_desc}\n"
-            "Pass --build to build debug and release TestWorker binaries."
+            "Pass --build to build the requested TestWorker binaries."
         )
     return resolved
 

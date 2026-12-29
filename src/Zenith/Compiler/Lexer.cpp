@@ -11,7 +11,7 @@ namespace Zenith {
             TokenType type;
         };
 
-        constexpr std::array<KeyPair, 23> KEYWORDS = {{
+        constexpr std::array<KeyPair, 22> KEYWORDS = {{
             {"and",      TokenType::AND},
             {"as",       TokenType::AS},
             {"break",    TokenType::BREAK},
@@ -33,8 +33,7 @@ namespace Zenith {
             {"pub",      TokenType::PUB},
             {"return",   TokenType::RETURN},
             {"struct",   TokenType::STRUCT},
-            {"true",     TokenType::TRUE},
-            {"where",    TokenType::WHERE}
+            {"true",     TokenType::TRUE}
         }};
 
         static_assert(std::ranges::is_sorted(KEYWORDS, {}, &KeyPair::name), "KEYWORDS must stay sorted");
@@ -63,6 +62,9 @@ namespace Zenith {
         m_LineStartPos = 0;
         m_CurrChar = NONE_CHAR;
         m_HadUnterminatedComment = false;
+        m_CommentPos = 0;
+        m_CommentLine = 1;
+        m_CommentColumn = 1;
         ReadChar();
     }
 
@@ -73,7 +75,13 @@ namespace Zenith {
         if (m_HadUnterminatedComment)
         {
             m_HadUnterminatedComment = false;
-            return NewToken(TokenType::ILLEGAL, m_Source.substr(m_Pos, 0), m_Pos);
+            return Token
+            {
+                .type = TokenType::ILLEGAL,
+                .literal = m_Source.substr(m_CommentPos, 2),
+                .line = m_CommentLine,
+                .column = m_CommentColumn
+            };
         }
 
         if (IsAtEnd()) return NewToken(TokenType::END_OF_FILE, m_Source.substr(m_Pos, 0), m_Pos); 
@@ -256,6 +264,9 @@ namespace Zenith {
                     }
                     else if (PeekChar() == '*')
                     {
+                        uint32_t commentPos = m_Pos;
+                        uint32_t commentLine = m_Line;
+                        uint32_t commentColumn = GetColumn(m_Pos);
                         ReadChar(); ReadChar(); 
                         uint32_t depth = 1;
                         while (!IsAtEnd() && depth > 0)
@@ -278,7 +289,13 @@ namespace Zenith {
                             }
                             else ReadChar();
                         }
-                        if (depth > 0) m_HadUnterminatedComment = true;
+                        if (depth > 0)
+                        {
+                            m_HadUnterminatedComment = true;
+                            m_CommentPos = commentPos;
+                            m_CommentLine = commentLine;
+                            m_CommentColumn = commentColumn;
+                        }
                     }
                     else return;
                     break;

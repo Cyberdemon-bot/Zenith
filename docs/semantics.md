@@ -1,6 +1,6 @@
 # Zenith Language Semantics
 
-**Last updated:** 2026-12-16
+**Last updated:** 2026-12-30
 
 ---
 
@@ -117,12 +117,12 @@ All binary operators require both operands to have the **exact same type** (no i
 
 **Principle:** every control flow path reaching a program point must carry the same type.
 
-- Break values in a breakable construct: all-or-none and same type (mixed = compile error).
+- `break` and `continue` are loop-only and carry no value (value-yielding consistency for blocks/`if` is migrating to `give`).
 - If-else branches: must unify to the same type (or `unit` when `else` is omitted).
 - Return statements: must match the function's return type.
 - **Non-diverging value expressions:** Value-producing expressions (`if`/`else`, `match`, `let` initializers) require every branch to produce a value of the expected type; control-flow jumps (`return`, `break`, `continue`) do not act as a bottom (`Never`) type.
 
-### 2.8 Tuples, Patterns & `where` Expressions (Phase 3.5)
+### 2.8 Tuples & Patterns (Phase 3.5)
 
 #### Tuples
 - **Opaque representation (no ABI / layout guarantee):** Unlike `struct` (which is byte-identical to native ABI), a tuple `(T1, T2, ...)` makes **no memory-layout or ABI guarantee**. The compiler and VM have full control over its physical representation (in Phase 3.5, flattened into $\sum \text{slots}(T_i)$ consecutive registers, where `unit` = 0 slots and scalar = 1 slot). Tuples have deep copy semantics and no identity.
@@ -135,17 +135,14 @@ All binary operators require both operands to have the **exact same type** (no i
   1. **Matching:** verifies that a value conforms to the described shape (or value).
   2. **Destructuring:** unpacks sub-values according to structure while preserving their original types.
   3. **Binding:** introduces statically typed **value bindings** into the current scope using value semantics (copy/move). Attaching `mut` in `let` turns a binding into a mutable variable (writable storage location).
-- **Irrefutable vs. Refutable:** `let` and `where` accept only *irrefutable patterns* (`IdentPattern`, `Wildcard`, `TuplePattern`) that always match any value of the target type. *Refutable patterns* (literals, enum/struct variants) belong to `match` (Phase 4). Unpacking a non-tuple or wrong-arity tuple with a `TuplePattern` reports `PatternMismatch` (`E0237`).
-- **Wildcard `_`:** Strictly reserved as a wildcard discard; forbidden as an identifier, type name, declaration name, or assignment target. Permitted in binding patterns (`let _ = ...;`, `let (a, _) = ...;`, `where [_ = ...]`), function parameter discards (`func f(_: i64, _: i64)`), and `for _ in iter`. Evaluates the RHS completely (preserving side effects), discards the value, introduces no symbol, and cannot take `mut`.
+- **Irrefutable vs. Refutable:** `let` accepts only *irrefutable patterns* (`IdentPattern`, `Wildcard`, `TuplePattern`) that always match any value of the target type. *Refutable patterns* (literals, enum/struct variants) belong to `match` (Phase 4). Unpacking a non-tuple or wrong-arity tuple with a `TuplePattern` reports `PatternMismatch` (`E0237`).
+- **Wildcard `_`:** Strictly reserved as a wildcard discard; forbidden as an identifier, type name, declaration name, or assignment target. Permitted in binding patterns (`let _ = ...;`, `let (a, _) = ...;`), function parameter discards (`func f(_: i64, _: i64)`), and `for _ in iter`; also forbidden as a label name. Evaluates the RHS completely (preserving side effects), discards the value, introduces no symbol, and cannot take `mut`.
 - **Empty tuple `()` vs. Pattern:** `let () = noop();` is rejected by the parser; discard `unit` values with `let _ = noop();` or a bare call statement `noop();`.
-- **Duplicate bindings:** Binding the same identifier more than once in the same pattern (`let (a, a) = (1, 2);`) or the same `where [...]` list (`where [a = 1, a = 2]`) is a compile error (`RedeclaredIdentifier`).
+- **Duplicate bindings:** Binding the same identifier more than once in the same pattern (`let (a, a) = (1, 2);`) is a compile error (`RedeclaredIdentifier`).
 
-#### `where [...]` Expressions
-- **Syntax:** `expr where [pattern (: type)? = value, ...]` (non-associative and terminal; neither chained `where` nor infix/postfix operators may follow `]` without parentheses, e.g., `(a where [a = 1]) + 2`). Arrow `if` branches parse at `P_WHERE` precedence so `if c => a else => b where [a = 1, b = 2]` scopes `where` over the entire `if` expression (matching `a + b where [...]`).
-- **Semantics:** Introduces a child scope strictly for `expr`, behaving like immutable `let` bindings. Each binding has a single static `CTType` (inferred from RHS or pinned via `: type`), is evaluated once, and forbids `mut`. Because bindings are immutable value bindings, the compiler is free to elide copies (reusing rvalue temp slots or immutable lvalue slots) without changing observable behavior.
-- **Evaluation order & sequential visibility:** Bindings are evaluated left-to-right **before** `expr`; later bindings may reference earlier bindings in the same `[...]` (e.g., `a + b where [a = 1, b = a + 1]`).
-- **Scoping:** Shadowing outer-scope names is allowed (consistent with nested block scopes); duplicate names within the same `where [...]` report `RedeclaredIdentifier`.
-- **Empty `where []`:** Syntactically accepted and treated as a no-op by the type checker and code generator.
+#### Removed: `where [...]` Expressions
+- The infix `expr where [...]` binding form has been removed from the lexer, parser, type checker, and code generator.
+- `where` is an ordinary identifier until it is reserved for generic/trait bounds in Phase 5. Tuple, pattern, wildcard, and multi-return support from Phase 3.5 is unchanged.
 
 ---
 
@@ -242,37 +239,22 @@ let owned = s.to_string();    // String, owned, 1 alloc
 ### 4.1 Blocks
 
 - **Value defaults to `unit`**; there is no implicit last-expression value.
-- **Value via labeled break:** `break 'label value;`
-- A block without any `break` in a context expecting a non-`unit` type is a compile error (`BlockMissingBreak`).
-
-```zenith
-let v = 'outer: {
-    if ready { break 'outer 1; }
-    break 'outer 2;
-};
-```
+- Value-yielding via `break 'label value;` has been removed; block value-yielding is migrating to `give`.
 
 ### 4.2 If
 
-**Two syntaxes, one `IfExpr` AST node** (handled directly by `TypeChecker` and `CodeGen`, with no separate AST desugaring pass):
+**Block form only.** `IfExpr` is handled directly by `TypeChecker` and `CodeGen`, with no separate AST desugaring pass:
 
 ```zenith
-// Arrow form (single-expression body)
-let x = if c => 1 else => 2;
-if ready => process(x); // valid because process(x) has type unit
-
-// Block form
-if c { do_something(); }
+if c { do_something(); } else { do_other(); }
 ```
 
 **Rules:**
 - Condition must have type `bool`.
-- Arrow form's body must be a **single expression** (an unlabeled `{ }` block directly after `=>` is rejected, while labeled expressions such as `=> 'blk: { ... }` are permitted).
-- When `else` is **present**, both branches must unify to the same type.
-- A labeled `if` (`'f: if ... { break 'f v; } else if ... { ... } else { ... }`) supports breaking with a value from `{ }` branches (as well as mixing `{ }` and `=>` branches); when expecting a non-`unit` type, no `{ }` branch may fall through without `break 'f`.
-- When `else` is **omitted** (in either block or arrow form), the `IfExpr` has type **`unit`**; if the `then` branch produces a non-`unit` type (e.g. `let a = if c => 5;`), the compiler rejects it with `TypeMismatch`.
-- `else if` nests `IfExpr` directly (inheriting the enclosing `if` label's non-fallthrough rules).
-- `else` without `if`, `=>`, or `{ }` → error.
+- Every branch body must be a `{ ... }` block. Arrow `if` (`if cond => expr`, `else =>`) is currently disabled; `=>` is reserved for `match` in Phase 4.
+- When `else` is **present**, both branches must unify to the same type (value-producing `if` is migrating to `give`).
+- When `else` is **omitted**, the `IfExpr` has type **`unit`**; a non-`unit` branch result is rejected.
+- `else` must be followed by `if` or `{ ... }`; any other form is an error.
 
 ### 4.3 For loops
 
@@ -280,34 +262,38 @@ if c { do_something(); }
 
 | Syntax | Equivalent | Value type |
 |---|---|---|
-| `for cond { }` | while loop | Always **`unit`** (`break value;` is a compile error, as the loop may execute 0 times) |
-| `for { }` | infinite loop | Type of its `break value;` (or `unit` if no value break; missing `break` in a non-`unit` context → `BlockMissingBreak`) |
+| `for cond { }` | while loop | Always **`unit`** |
+| `for { }` | infinite loop | Always **`unit`** |
 | `for x in iter { }` | iterator protocol | Deferred to Phase 4 |
 
 ### 4.4 Break & continue
 
+`break` and `continue` are strictly loop-control statements and never carry a value.
+
 | Form | Behavior |
 |---|---|
-| `break;` | Nearest enclosing `for` loop (unlabeled `break` does not target a labeled block) |
-| `break value;` | Exit nearest enclosing `for {}` loop with value |
-| `break 'label;` | Exit labeled construct (`for`, `if`, or block) |
-| `break 'label value;` | Exit labeled construct with value |
-| `continue;` | Nearest `for` loop |
-| `continue 'label;` | Labeled `for` loop |
+| `break;` | Exit nearest enclosing `for` loop |
+| `break 'label;` | Exit enclosing labeled `for` loop |
+| `continue;` | Jump to next iteration of nearest enclosing `for` loop |
+| `continue 'label;` | Jump to next iteration of enclosing labeled `for` loop |
 
-**Consistency rule:** within one breakable construct, all breaks must carry the same type (or all carry no value / `unit`). Mixed = compile error (`BreakTypeMismatch`).
+*(Note: Parser/AST already disallow value-bearing `break`; `TypeChecker` loop-only enforcement for labeled `break` and unified jump-target resolution with `CodeGen` are the next step.)*
 
 ### 4.5 Labeled constructs
 
 Any of `BlockExpr`, `IfExpr`, `ForExpr` can be labeled:
 
 ```zenith
-'outer: { break 'outer 1; }
-'maybe: if ready { break 'maybe; }
 'forever: for { break 'forever; }
+'outer: for i < 10 {
+    for j < 10 {
+        if i + j == 5 { break 'outer; }
+    }
+}
 ```
 
-**Labeled construct = breakable scope.** `continue` is only valid when targeting an enclosing `for` loop (`InvalidContinue`).
+- `break` and `continue` target enclosing `for` loops only.
+- Labels on `BlockExpr` and `IfExpr` are retained in the grammar for static value-yielding (`give`).
 
 ---
 
@@ -446,7 +432,7 @@ AstView (Syntax)
 AstView (+ node_types)
   ↓ [Lowerer]           linear semantic-strategy side-table pass (LoweringKind: Intrinsic, ShortCircuit, StructuralEq)
 AstView (+ lowerings)
-  ↓ [CodeGen]           single-pass tree-walker (multi-slot tuples, TuplePattern, WhereExpr, compound assignment, arrow if / else-if)
+  ↓ [CodeGen]           single-pass tree-walker (multi-slot tuples, TuplePattern, compound assignment, block and labeled if / else-if)
 Frozen Module (Bytecode)
 ```
 
@@ -456,7 +442,7 @@ Frozen Module (Bytecode)
 
 ### 9.2 Register allocator
 
-- **2-tier LIFO stack with `ScopeFrame` watermarks** — `local_top` (parameters and local variables scoped by block/expression depth, saved as `{local_top, reg_top}` per scope so scoped expressions like `WhereExpr` embedded in larger expressions never clobber live temps) + `reg_top` (expression temporaries freed via `TempGuard`), tracking `max_regs`.
+- **2-tier LIFO stack with `ScopeFrame` watermarks** — `local_top` (parameters and local variables scoped by block/expression depth, saved as `{local_top, reg_top}` per scope so nested blocks embedded in larger expressions never clobber live temps) + `reg_top` (expression temporaries freed via `TempGuard`), tracking `max_regs`.
 - **Multi-slot allocation & copy:** `AllocLocal`/`AllocTemp` reserve `TypeTable::SlotCount(type)` contiguous slots (`0` for `unit` or `((), ())`). `EmitCopy` emits `Opcode::Mov` for 1 slot and `Opcode::MovN` for $\ge 2$ slots.
 - Destination-driven `CompileExpr(node, dst)` avoids redundant copies.
 - Max 255 registers per function (`RegisterOverflow` if exceeded; `INVALID_REG = 255`).
@@ -524,7 +510,7 @@ On a trap, `Executor::Execute()` halts immediately, returns `false`, and stores 
 
 **IN (implemented):**
 - Types: `i8`, `i16`, `i32`, `i64`, `u8`, `u16`, `u32`, `u64`, `f32`, `f64`, `bool`, unit `()`, tuples `(T1, T2, ...)`
-- Expressions: literal, identifier, paren, unary, binary (including structural tuple `==`/`!=`), `as` cast, call, tuple, `where [...]`, block, `if` (block, arrow, and labeled forms), `for` (`for cond` / `for {}`), labeled block/`if`/`for`
+- Expressions: literal, identifier, paren, unary, binary (including structural tuple `==`/`!=`), `as` cast, call, tuple, block, `if` (block and labeled forms; arrow form disabled), `for` (`for cond` / `for {}`), labeled block/`if`/`for`
 - Statements: `let` (irrefutable patterns, typed & untyped, `mut`), `assign` & arithmetic compound assign (`+=`, `-=`, `*=`, `/=`, `%=`), `return`, `break`, `continue`, expr-stmt
 - Functions: top-level declarations, wildcard `_` parameters, single & multi-return (`Ret` / `RetN`), all-paths return check
 
@@ -570,18 +556,30 @@ These must never be violated:
 2. **`new` only for object construction** — never for memory allocation.
 3. **Stdlib is pure bytecode** — no `#[native]` in shipped library.
 4. **Unsafe escape is UB** — no runtime check, user responsibility.
-5. **Break value consistency** — no mixed value/no-value in the same breakable construct.
-6. **Missing `else` yields `unit`** — a non-`unit` `then` branch without `else` (block or arrow form) is a compile-time type error.
+5. **Loop-only `break`/`continue`** — `break` and `continue` carry no value and target enclosing `for` loops only; static value-yielding belongs to `give`.
+6. **Missing `else` yields `unit`** — a non-`unit` `then` branch without `else` is a compile-time type error.
 7. **No auto-deref** — explicit `*p` always required.
 8. **Value types have no identity** — comparison by content, not reference.
 9. **Module is immutable after `Freeze()`** — safe to share.
 10. **Type consistency at merge points** — every path carries the same type.
-11. **No diverging value expressions** — value-producing expressions (`if`, `match`, `where`, `let` RHS) must yield values on all branches; control jumps stay at statement level.
+11. **No diverging value expressions** — value-producing expressions (`if`, `match`, `let` RHS) must yield values on all branches; control jumps stay at statement level.
 12. **Opaque tuple layout** — tuples make no ABI/layout guarantee and forbid `as` casts or structural reshaping.
 
 ---
 
 ## 14. Changelog
+
+### 2026-12-30
+- Removed value-bearing `break` (`break_stmt := "break" LABEL? ";"`); `break` and `continue` are now value-less loop-control statements.
+- Merged `break_stmt` and `continue_stmt` payloads into `Node::Data::loop_jmp` across `Node.h`, `Parser.cpp` (`ParseLoopJmp`), `Dumper.cpp`, `Validate.cpp`, and `Emit.cpp`.
+- `TypeChecker` loop-only target enforcement, unified `TypeChecker` → `CodeGen` jump-target resolution, and `give` (static block/`if` value-yielding) remain next.
+
+### 2026-12-28
+- Removed `where [...]` (`WhereExpr`, bindings, `P_WHERE`, token/keyword) from the language; `where` is an ordinary identifier until Phase 5.
+- Disabled arrow `if` syntax. Only block-form `if cond { ... } else { ... }` is accepted; `=>` remains reserved for `match`.
+- Merged call/index/field postfix parsing into a single `P_POSTFIX` precedence level.
+- Forbade `_` as a label name, removed the unused `NATIVE` token, and anchored unterminated block-comment diagnostics at the opening `/*`.
+- Block-like value targets and `break` resolution are unchanged; their redesign remains pending.
 
 ### 2026-12-09
 - Enabled structural value equality (`==`, `!=`) for `unit` and nested/compound tuples (`CanCompareEq`, deep groundness via `HasUnresolvedVar` in `ConstraintSolver::SolveBinaryOp`, eager-operand + leaf short-circuit `EmitStructuralEq`).

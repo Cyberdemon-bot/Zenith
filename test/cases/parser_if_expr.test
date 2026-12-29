@@ -1,12 +1,24 @@
 // === INPUT: SOURCE ===
 func demo() {
-    let a = if x > 0 => 1 else => 0;
-    let b = if x < 0 => "neg"
-            else if x == 0 => "zero"
-            else => "pos";
-    if ready => process(x);
+    let a = 'a: if x > 0 { break 'a 1; } else { break 'a 0; };
+    let b = 'b: if x < 0 {
+        break 'b "neg";
+    } else if x == 0 {
+        break 'b "zero";
+    } else {
+        break 'b "pos";
+    };
+    if ready { process(x); }
     if ready { process(x); } else if other { process(y); } else { process(z); }
-    let nested = if (if x > 0 => true else => false) => 1 else => -1;
+    let nested = 'n: if ('c: if x > 0 {
+        break 'c true;
+    } else {
+        break 'c false;
+    }) {
+        break 'n 1;
+    } else {
+        break 'n -1;
+    };
 }
 
 // === EXPECTED AST ===
@@ -21,42 +33,77 @@ func demo() {
         (IdentPattern :mut false
           (Identifier "a")
         )
-        (IfExpr
-          (BinaryExpr :op ">"
-            (Identifier "x")
-            (Integer 0)
+        (LabeledExpr
+          (Label "a")
+          (IfExpr
+            (BinaryExpr :op ">"
+              (Identifier "x")
+              (Integer 0)
+            )
+            (BlockExpr
+              (BreakStmt
+                (Label "a")
+                (Integer 1)
+              )
+            )
+            (BlockExpr
+              (BreakStmt
+                (Label "a")
+                (Integer 0)
+              )
+            )
           )
-          (Integer 1)
-          (Integer 0)
         )
       )
       (LetStmt
         (IdentPattern :mut false
           (Identifier "b")
         )
-        (IfExpr
-          (BinaryExpr :op "<"
-            (Identifier "x")
-            (Integer 0)
-          )
-          (String "neg")
+        (LabeledExpr
+          (Label "b")
           (IfExpr
-            (BinaryExpr :op "=="
+            (BinaryExpr :op "<"
               (Identifier "x")
               (Integer 0)
             )
-            (String "zero")
-            (String "pos")
+            (BlockExpr
+              (BreakStmt
+                (Label "b")
+                (String "neg")
+              )
+            )
+            (IfExpr
+              (BinaryExpr :op "=="
+                (Identifier "x")
+                (Integer 0)
+              )
+              (BlockExpr
+                (BreakStmt
+                  (Label "b")
+                  (String "zero")
+                )
+              )
+              (BlockExpr
+                (BreakStmt
+                  (Label "b")
+                  (String "pos")
+                )
+              )
+            )
           )
         )
       )
       (ExprStmt
         (IfExpr
           (Identifier "ready")
-          (CallExpr
-            (Identifier "process")
-            (ArgList
-              (Identifier "x")
+          (BlockExpr
+            (ExprStmt
+              (CallExpr
+                (Identifier "process")
+                (ArgList
+                  (Identifier "x")
+                )
+              )
             )
           )
         )
@@ -103,20 +150,46 @@ func demo() {
         (IdentPattern :mut false
           (Identifier "nested")
         )
-        (IfExpr
-          (ParenExpr
-            (IfExpr
-              (BinaryExpr :op ">"
-                (Identifier "x")
-                (Integer 0)
+        (LabeledExpr
+          (Label "n")
+          (IfExpr
+            (ParenExpr
+              (LabeledExpr
+                (Label "c")
+                (IfExpr
+                  (BinaryExpr :op ">"
+                    (Identifier "x")
+                    (Integer 0)
+                  )
+                  (BlockExpr
+                    (BreakStmt
+                      (Label "c")
+                      (Bool true)
+                    )
+                  )
+                  (BlockExpr
+                    (BreakStmt
+                      (Label "c")
+                      (Bool false)
+                    )
+                  )
+                )
               )
-              (Bool true)
-              (Bool false)
             )
-          )
-          (Integer 1)
-          (UnaryExpr :op "-"
-            (Integer 1)
+            (BlockExpr
+              (BreakStmt
+                (Label "n")
+                (Integer 1)
+              )
+            )
+            (BlockExpr
+              (BreakStmt
+                (Label "n")
+                (UnaryExpr :op "-"
+                  (Integer 1)
+                )
+              )
+            )
           )
         )
       )

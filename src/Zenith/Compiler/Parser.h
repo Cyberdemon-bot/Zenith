@@ -41,7 +41,6 @@ namespace Zenith {
     enum class PrecedenceType : uint8_t 
     {
         P_LOWEST = 0,
-        P_WHERE,
         P_OR,
         P_AND,
         P_EQUALS,
@@ -50,8 +49,7 @@ namespace Zenith {
         P_PRODUCT,
         P_CAST,
         P_UNARY,
-        P_CALL,
-        P_INDEX
+        P_POSTFIX
     };
 
     class Parser 
@@ -153,8 +151,6 @@ namespace Zenith {
         uint32_t ParseLabeledExpr();
         uint32_t ParseExpr(PrecedenceType precedence);
 
-        uint32_t ParseWhereExpr(uint32_t left);
-        uint32_t ParseBinding();
         uint32_t ParsePattern(bool allowMut);
         uint32_t ParseNumericExpr(uint32_t left);
         uint32_t ParseCastExpr(uint32_t left);
@@ -167,7 +163,6 @@ namespace Zenith {
         uint32_t ParseParenExpr();
         uint32_t ParseStructInit();
         uint32_t ParseFieldInit();
-        uint32_t ParseArrowBody();
         uint32_t ParseBlockExpr();
         uint32_t ParseIfExpr();
         uint32_t ParseForExpr();
@@ -186,7 +181,6 @@ namespace Zenith {
         {
             switch (type) 
             {
-                case TokenType::WHERE:      return PrecedenceType::P_WHERE;
                 case TokenType::OR:         return PrecedenceType::P_OR;
                 case TokenType::AND:        return PrecedenceType::P_AND;
                 case TokenType::EE:         
@@ -202,11 +196,13 @@ namespace Zenith {
                 case TokenType::MODULUS:    return PrecedenceType::P_PRODUCT;
                 case TokenType::AS:         return PrecedenceType::P_CAST;
                 case TokenType::DOT:
-                case TokenType::LPAREN:     return PrecedenceType::P_CALL;
-                case TokenType::LBRACKET:   return PrecedenceType::P_INDEX;
+                case TokenType::LPAREN:
+                case TokenType::LBRACKET:   return PrecedenceType::P_POSTFIX;
                 default:                    return PrecedenceType::P_LOWEST;
             }
         }
+
+        uint32_t ParseLoopJmp(bool is_break);
 
         template <typename Fn>
         uint32_t ParseDelimitedList(

@@ -307,21 +307,14 @@ namespace Zenith {
             }
             case NodeType::BreakStmt:
             {
-                const auto& br = n.data.break_stmt;
-                const size_t idx = FindBreak(br.label);
-                const uint8_t target_dst = m_Scopes[idx].dst;
-                if (br.value != ERROR_NODE)
-                {
-                    CompileExpr(br.value, target_dst);
-                    if (m_Func.failed) return;
-                }
+                const size_t idx = FindBreak(n.data.loop_jmp.label);
                 uint32_t jmp_pc = EmitJump(Opcode::Jmp, 0);
                 m_Scopes[idx].break_jmps.push_back(jmp_pc);
                 break;
             }
             case NodeType::ContinueStmt:
             {
-                const size_t idx = FindContinue(n.data.continue_stmt.label);
+                const size_t idx = FindContinue(n.data.loop_jmp.label);
                 uint32_t jmp_pc = EmitJump(Opcode::Jmp, 0);
                 PatchJump(jmp_pc, m_Scopes[idx].loop_start_pc, node);
                 break;
@@ -476,7 +469,6 @@ namespace Zenith {
             case NodeType::UnaryExpr:  CompileUnary(node, dst); break;
             case NodeType::CastExpr:   CompileCast(node, dst); break;
             case NodeType::CallExpr:   CompileCall(node, dst); break;
-            case NodeType::WhereExpr:  CompileWhere(node, dst); break;
             
             case NodeType::BlockExpr:  CompileBlock(node, dst, "", true); break;
             case NodeType::IfExpr:     CompileIf(node, dst); break;
@@ -510,28 +502,6 @@ namespace Zenith {
             if (m_Func.failed) return;
             offset += elem_slots;
         }
-    }
-
-    void CodeGen::CompileWhere(uint32_t node, uint8_t dst)
-    {
-        const auto& w = GetNode(node).data.where_expr;
-        uint32_t count = (w.bindings != ERROR_NODE) ? ListCount(w.bindings) : 0;
-        if (count == 0)
-        {
-            CompileExpr(w.expr, dst);
-            return;
-        }
-
-        PushScope();
-        for (uint32_t i = 0; i < count; ++i)
-        {
-            uint32_t b_idx = ListItem(w.bindings, i);
-            const auto& b = GetNode(b_idx).data.binding;
-            CompilePattern(b.pattern, b.value, TypeOf(b_idx), b_idx);
-            if (m_Func.failed) break;
-        }
-        if (!m_Func.failed) CompileExpr(w.expr, dst);
-        PopScope();
     }
 
     void CodeGen::CompileCast(uint32_t node, uint8_t dst)
@@ -861,10 +831,6 @@ namespace Zenith {
                 return MayMutateVar(n.data.access.target, name);
             case NodeType::IndexExpr:
                 return MayMutateVar(n.data.access.target, name) || MayMutateVar(n.data.access.member, name);
-            case NodeType::WhereExpr:
-                return MayMutateVar(n.data.where_expr.bindings, name) || MayMutateVar(n.data.where_expr.expr, name);
-            case NodeType::Binding:
-                return MayMutateVar(n.data.binding.value, name);
             case NodeType::IfExpr:
                 return MayMutateVar(n.data.if_expr.cond, name)
                     || MayMutateVar(n.data.if_expr.then_branch, name)
@@ -877,8 +843,6 @@ namespace Zenith {
                 return MayMutateVar(n.data.labeled.body, name);
             case NodeType::LetStmt:
                 return MayMutateVar(n.data.let.value, name);
-            case NodeType::BreakStmt:
-                return MayMutateVar(n.data.break_stmt.value, name);
             case NodeType::FieldInit:
                 return MayMutateVar(n.data.field_init.value, name);
             case NodeType::StructInit:
@@ -888,7 +852,6 @@ namespace Zenith {
             case NodeType::ArgList:
             case NodeType::Tuple:
             case NodeType::BlockExpr:
-            case NodeType::BindingList:
             case NodeType::FieldInitList:
             {
                 const uint32_t count = ListCount(node);

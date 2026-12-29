@@ -75,7 +75,11 @@ func main() -> i64 {
              and ctx_lhs and ctx_rhs
              and se_unit and !se_tup_eq and se_tup_ne;
 
-    return trace + (if all_ok => 1000000 else => 0);
+    return trace + ('v_all: if all_ok {
+        break 'v_all 1000000;
+    } else {
+        break 'v_all 0;
+    });
 }
 
 // === EXPECTED VM ===

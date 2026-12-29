@@ -1,10 +1,18 @@
 // === INPUT: SOURCE ===
 func main() -> i64 {
-    let x = if 3 < 5 => 10 else => 20;
+    let x = 'v_x: if 3 < 5 {
+        break 'v_x 10;
+    } else {
+        break 'v_x 20;
+    };
 
     let sc1 = false and (10 / 0 == 1);
     let sc2 = true or (10 / 0 == 1);
-    let sc_val = if !sc1 and sc2 => 100 else => 0;
+    let sc_val = 'v_sc: if !sc1 and sc2 {
+        break 'v_sc 100;
+    } else {
+        break 'v_sc 0;
+    };
 
     let b = 'blk: {
         let t = 7;

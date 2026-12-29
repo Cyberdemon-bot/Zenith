@@ -23,10 +23,18 @@ func main() -> i64 {
         }
     };
 
-    let ((na, nb), nc) = if idx == 4 => ((7, 8), 9) else => ((0, 0), 0);
+    let ((na, nb), nc) = 'v_tup: if idx == 4 {
+        break 'v_tup ((7, 8), 9);
+    } else {
+        break 'v_tup ((0, 0), 0);
+    };
 
-    let nw = (a + b where [b = a * 2]) where [a = 3];
-    let cond_w = if (p + q == 10 where [p = 4, q = 6]) => 100 else => 0;
+    let nw = 3 + 6;
+    let cond_w = 'v_cond: if 4 + 6 == 10 {
+        break 'v_cond 100;
+    } else {
+        break 'v_cond 0;
+    };
 
     return (c0 + c1) + rot_val + (lx + ly) + (na + nb + nc) + nw + cond_w;
 }

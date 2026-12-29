@@ -14,6 +14,7 @@ _pkg_parent = str(Path(__file__).resolve().parent.parent.parent)
 if _pkg_parent not in sys.path:
     sys.path.insert(0, _pkg_parent)
 
+from test.runner.config import ConfigError, resolve_run_options
 from test.runner.planner import TestRunResult, run_test_case
 from test.runner.reporter import (
     TIME_UNITS,
@@ -21,7 +22,7 @@ from test.runner.reporter import (
     save_json_report,
     save_multi_mode_json_report,
 )
-from test.runner.testcase import TestCase, discover_test_cases
+from test.runner.testcase import TestCase, discover_test_cases, list_test_paths
 from test.runner.worker import WorkerClient, resolve_worker_binaries
 
 
@@ -39,18 +40,30 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         default=None,
         help="Directory containing .test files (default: test/cases)",
     )
+    config_group = parser.add_mutually_exclusive_group()
+    config_group.add_argument(
+        "--config",
+        default=None,
+        metavar="PATH",
+        help="Runner TOML config file (default: test/runner.toml if present)",
+    )
+    config_group.add_argument(
+        "--no-config",
+        action="store_true",
+        help="Ignore test/runner.toml and use built-in defaults",
+    )
     parser.add_argument(
         "-t",
         "--timeout",
         type=int,
-        default=2000,
-        help="Per-command timeout in ms, 0 to disable (default: 2000)",
+        default=None,
+        help="Per-command timeout in ms, 0 to disable (default: 2000; config may override)",
     )
     parser.add_argument(
         "--unit",
         choices=TIME_UNITS,
-        default="auto",
-        help="Time display unit: auto, us, or ms (default: auto)",
+        default=None,
+        help="Time display unit: auto, us, or ms (default: auto; config may override)",
     )
     parser.add_argument(
         "--build",
@@ -111,7 +124,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
 
     args = parser.parse_args(argv)
 
-    if args.timeout < 0:
+    if args.timeout is not None and args.timeout < 0:
         parser.error("--timeout must be >= 0.")
 
     if not args.no_ui:
@@ -215,6 +228,12 @@ def main(argv: list[str] | None = None) -> int:
                 stream.reconfigure(encoding="utf-8", errors="replace")
     args = parse_args(sys.argv[1:] if argv is None else argv)
     project_root = Path(__file__).resolve().parent.parent.parent
+    try:
+        options = resolve_run_options(args, project_root)
+    except ConfigError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
+
     cases_dir = (
         Path(args.dir) if args.dir is not None else (project_root / "test" / "cases")
     )
@@ -222,11 +241,47 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Test directory not found: {cases_dir}", file=sys.stderr)
         return 2
 
+    entries = list_test_paths(cases_dir)
+    all_ids = [name for name, _ in entries]
+    selection = options.selection
+    selected_ids, skipped = selection.partition(all_ids)
+    if (
+        options.config_has_selection
+        and args.filter is None
+        and not selected_ids
+    ):
+        print(
+            "Error: test selection in config matched no tests "
+            f"({len(all_ids)} discovered).",
+            file=sys.stderr,
+        )
+        return 2
+
+    if options.config_path is not None:
+        try:
+            config_display = options.config_path.relative_to(project_root)
+        except ValueError:
+            config_display = options.config_path
+        if args.filter is not None:
+            summary = "selection overridden by --filter"
+        else:
+            summary = f"selected {len(selected_ids)}/{len(all_ids)}"
+            if skipped:
+                summary += f", skipped {len(skipped)}"
+        print(f"Config: {config_display} ({summary})")
+        if args.verbose and args.filter is None:
+            for test_id, reason in skipped:
+                print(f"  skip {test_id}: {reason}")
+
+    args.timeout = options.timeout_ms
+    args.unit = options.unit
+
     try:
         targets = resolve_worker_binaries(
             explicit_path=args.worker,
             build_first=args.build,
             project_root=project_root,
+            modes=options.modes,
         )
     except Exception as exc:
         print(f"Error: {exc}", file=sys.stderr)
@@ -243,6 +298,12 @@ def main(argv: list[str] | None = None) -> int:
                 f"TUI unavailable ({exc}); falling back to CLI mode.", file=sys.stderr
             )
         else:
+            config_label = None
+            if options.config_path is not None:
+                try:
+                    config_label = str(options.config_path.relative_to(project_root))
+                except ValueError:
+                    config_label = str(options.config_path)
             return run_tui(
                 cases_dir=cases_dir,
                 project_root=project_root,
@@ -250,9 +311,16 @@ def main(argv: list[str] | None = None) -> int:
                 timeout_ms=args.timeout,
                 unit=args.unit,
                 explicit_worker=args.worker,
+                selection=selection,
+                config_label=config_label,
+                skipped_count=len(skipped),
             )
 
-    cases = discover_test_cases(cases_dir, filter_pattern=args.filter)
+    cases = discover_test_cases(
+        cases_dir,
+        filter_pattern=args.filter,
+        selection=selection,
+    )
     if not cases:
         print("No matching test cases found.")
         return 0
@@ -270,7 +338,11 @@ def main(argv: list[str] | None = None) -> int:
                 print()
             reporter.print_mode_header(mode_name)
         if idx > 0 and args.update:
-            cases = discover_test_cases(cases_dir, filter_pattern=args.filter)
+            cases = discover_test_cases(
+                cases_dir,
+                filter_pattern=args.filter,
+                selection=selection,
+            )
         results, wall_ms = _run_suite(
             cases,
             worker_bin,
@@ -300,7 +372,6 @@ def main(argv: list[str] | None = None) -> int:
         for r in results
     )
     return 1 if has_failures else 0
-
 
 if __name__ == "__main__":
     raise SystemExit(main())

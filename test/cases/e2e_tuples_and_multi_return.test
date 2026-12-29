@@ -53,13 +53,7 @@ func main() -> i64 {
         break 'sw pa * 10 + pb;
     };
 
-    let w_seq = a + b where [a = 3, b = a * 4];
-    let w_typed = (wx + wy) as i64 where [(wx, wy): (i32, i32) = (7, 8)];
-    let w_empty = 9 where [];
     let x = 100;
-    let w_shadow = (x + 1) where [x = 4];
-    let w_embedded = divmod_sum + (u + v where [u = 10, v = 20]);
-    let w_dm = wq * 10 + wr where [(wq, wr) = divmod(29, 6)];
 
     let (bx, by) = 'blk: {
         break 'blk (11, 22);
@@ -76,15 +70,10 @@ func main() -> i64 {
          + single_res
          + unit_val
          + swap_sum
-         + w_seq
-         + w_typed
-         + w_empty
-         + (x + w_shadow)
-         + w_embedded
-         + w_dm
+         + x
          + (bx + by)
          + wild_res;
 }
 
 // === EXPECTED VM ===
-R0 = 745 (I64)
+R0 = 581 (I64)

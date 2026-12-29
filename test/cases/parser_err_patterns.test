@@ -1,0 +1,8 @@
+// === INPUT: SOURCE ===
+func main() {
+    let () = 1;
+    let mut _ = 2;
+}
+// === EXPECTED ERRORS ===
+2:10 Empty tuple pattern '()' is not allowed
+3:13 'mut' cannot be applied to wildcard '_'

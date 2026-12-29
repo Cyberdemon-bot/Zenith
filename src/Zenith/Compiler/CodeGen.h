@@ -99,7 +99,6 @@ namespace Zenith {
         void BindPattern(uint32_t pattern_node, uint8_t base_reg, CTType type);
         void CompilePattern(uint32_t pattern_node, uint32_t value_node, CTType value_type, uint32_t diag_node);
         void CompileTuple(uint32_t node, uint8_t dst);
-        void CompileWhere(uint32_t node, uint8_t dst);
         void CompileUnary(uint32_t node, uint8_t dst);
         void CompileBinary(uint32_t node, uint8_t dst);
         void CompileCast(uint32_t node, uint8_t dst);

@@ -5,6 +5,8 @@ import struct
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .config import TestSelection
+
 
 INPUT_SOURCE_MARKER = "// === INPUT: SOURCE ==="
 INPUT_ASM_MARKER = "// === INPUT: ASM ==="
@@ -288,8 +290,19 @@ def load_test_case(path: Path, root: Path) -> TestCase:
     return tc
 
 
-def discover_test_cases(root_dir: Path, filter_pattern: str | None = None) -> list[TestCase]:
+def list_test_paths(root_dir: Path) -> list[tuple[str, Path]]:
     paths = sorted(p for p in root_dir.rglob("*.test") if p.is_file())
+    return [
+        (path.relative_to(root_dir).with_suffix("").as_posix(), path)
+        for path in paths
+    ]
+
+
+def discover_test_cases(
+    root_dir: Path,
+    filter_pattern: str | None = None,
+    selection: TestSelection | None = None,
+) -> list[TestCase]:
     cases: list[TestCase] = []
     regex: re.Pattern[str] | None = None
     if filter_pattern:
@@ -298,9 +311,10 @@ def discover_test_cases(root_dir: Path, filter_pattern: str | None = None) -> li
         except re.error:
             regex = None
 
-    for path in paths:
+    for name, path in list_test_paths(root_dir):
+        if selection is not None and not selection.selects(name):
+            continue
         if filter_pattern:
-            name = path.relative_to(root_dir).with_suffix("").as_posix()
             if regex is not None:
                 if not regex.search(name):
                     continue
