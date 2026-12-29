@@ -64,10 +64,10 @@ namespace Zenith {
 
     struct ControlScope
     {
-        std::string_view label;
+        uint32_t node = ERROR_NODE;
         uint32_t loop_start_pc = 0;
         std::vector<uint32_t> break_jmps;
-        uint8_t dst = 0; bool is_loop = false;
+        uint8_t dst = 0;
     };
     
     class CodeGen
@@ -91,9 +91,9 @@ namespace Zenith {
         void CompileFunc(const FuncView& func);
         void CompileStmt(uint32_t node);
         void CompileExpr(uint32_t node, uint8_t dst);
-        void CompileBlock(uint32_t node, uint8_t dst, std::string_view label = "", bool push_target = false);
-        void CompileIf(uint32_t node, uint8_t dst, std::string_view label = "");
-        void CompileFor(uint32_t node, uint8_t dst, std::string_view label = "");
+        void CompileBlock(uint32_t node, uint8_t dst,  bool push_target = false);
+        void CompileIf(uint32_t node, uint8_t dst, bool push_target = false);
+        void CompileFor(uint32_t node, uint8_t dst);
 
         // sub process
         void BindPattern(uint32_t pattern_node, uint8_t base_reg, CTType type);
@@ -126,8 +126,7 @@ namespace Zenith {
 
         void PushControl(const ControlScope& scope);
         void PopControl(uint32_t node);
-        size_t FindBreak(uint32_t label) const;
-        size_t FindContinue(uint32_t label) const;
+        size_t FindScope(uint32_t target) const;
 
         // helpers
         uint16_t SlotCount(CTType) const;

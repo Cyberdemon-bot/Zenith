@@ -62,42 +62,19 @@ namespace Zenith {
         return top;
     }
 
-    ControlTarget* TypeChecker::FindBreak(uint32_t label)
+    ControlTarget* TypeChecker::FindLabel(uint32_t label)
     {
-        if (m_Targets.empty()) return nullptr;
-        if (label == ERROR_NODE)
-        {
-            for (auto& target : m_Targets | std::views::reverse)
-                if (target.is_loop) return &target;
-            return nullptr;
-        }
-
         std::string_view name = GetName(label);
         for (auto& target : m_Targets | std::views::reverse)
             if (target.label == name) return &target;
         return nullptr;
     }
-
-    ControlTarget* TypeChecker::FindContinue(uint32_t label)
+    ControlTarget* TypeChecker::FindInnermostLoop()
     {
-        if (m_Targets.empty()) return nullptr;
-
-        if (label == ERROR_NODE)
-        {
-            for (auto& target : m_Targets | std::views::reverse)
-                if (target.is_loop) return &target;
-            return nullptr;
-        }
-
-        std::string_view name = GetName(label);
         for (auto& target : m_Targets | std::views::reverse)
-        {
-            if (target.label == name)
-                return target.is_loop ? &target : nullptr;
-        }
+            if (target.is_loop) return &target;
         return nullptr;
     }
-
 
     void TypeChecker::Clear()
     {
@@ -114,6 +91,7 @@ namespace Zenith {
         m_Targets.clear();
         m_Scratch.clear();
         m_NodeTypes.clear();
+        m_JumpTargets.clear();
         m_PendingNodes.clear();
     }
 

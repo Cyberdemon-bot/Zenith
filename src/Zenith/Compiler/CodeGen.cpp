@@ -31,6 +31,7 @@ namespace Zenith {
 
     bool CodeGen::Generate(AstView ast, Module& out)
     {
+        ZN_CORE_ASSERT(ast.jump_targets.size() == ast.nodes.size(), "AstView jump_targets size mismatch");
         ZN_CORE_ASSERT(ast.signatures != nullptr, "AstView signatures cannot be null");
         ZN_CORE_ASSERT(ast.types != nullptr, "AstView types cannot be null");
         ZN_CORE_ASSERT(ast.lowerings.size() == ast.nodes.size(), "AstView lowerings size mismatch");
@@ -115,6 +116,15 @@ namespace Zenith {
         --m_Context.depth;
     }
 
+    size_t CodeGen::FindScope(uint32_t target) const
+    {
+        for (size_t i = m_Scopes.size(); i > 0; --i)
+            if (m_Scopes[i - 1].node == target)
+                return i - 1;
+        ZN_CORE_ASSERT(false, "Cannot find valid control scope");
+        return m_Scopes.size();
+    }
+
     uint16_t CodeGen::SlotCount(CTType type) const
     {
         return m_Ast.types->SlotCount(type);
@@ -165,48 +175,6 @@ namespace Zenith {
             if (m_Func.failed) break;
         }
         m_Scopes.pop_back();
-    }
-
-    size_t CodeGen::FindBreak(uint32_t label) const
-    {
-        std::string_view name = (label == ERROR_NODE) ? "" : GetName(label);
-        for (size_t i = m_Scopes.size(); i > 0; --i)
-        {
-            const size_t idx = i - 1;
-            const auto& scope = m_Scopes[idx];
-            if (label == ERROR_NODE && scope.is_loop) return idx;
-            if (label != ERROR_NODE && scope.label == name) return idx;
-        }
-        ZN_CORE_ASSERT(false, "Cannot find valid break target");
-        return m_Scopes.size();
-    }
-
-    size_t CodeGen::FindContinue(uint32_t label) const
-    {
-        if (label == ERROR_NODE)
-        {
-            for (size_t i = m_Scopes.size(); i > 0; --i)
-            {
-                const size_t idx = i - 1;
-                if (m_Scopes[idx].is_loop) return idx;
-            }
-            ZN_CORE_ASSERT(false, "Cannot find valid continue target");
-            return m_Scopes.size();
-        }
-
-        std::string_view name = GetName(label);
-        for (size_t i = m_Scopes.size(); i > 0; --i)
-        {
-            const size_t idx = i - 1;
-            const auto& scope = m_Scopes[idx];
-            if (scope.label == name)
-            {
-                ZN_CORE_ASSERT(scope.is_loop, "Continue target is not a loop");
-                return idx;
-            }
-        }
-        ZN_CORE_ASSERT(false, "Cannot find valid continue target");
-        return m_Scopes.size();
     }
 
     void CodeGen::EmitTruncIfNeeded(uint8_t reg, CTType type)

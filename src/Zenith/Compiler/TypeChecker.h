@@ -34,6 +34,7 @@ namespace Zenith {
     struct ControlTarget
     {
         std::string_view label;
+        uint32_t node = ERROR_NODE;
         CTType expected;
         bool is_loop = false;
         bool has_break = false;
@@ -66,6 +67,7 @@ namespace Zenith {
         std::vector<ControlTarget> m_Targets;
         std::vector<CTType> m_Scratch;
         std::vector<CTType> m_NodeTypes;
+        std::vector<uint32_t> m_JumpTargets;
         std::vector<uint32_t> m_PendingNodes;
 
         // checker
@@ -75,6 +77,7 @@ namespace Zenith {
         CTType CheckFor(uint32_t node, CTType expected, std::string_view label = "");
         bool CheckPattern(uint32_t pattern_node, CTType type, bool allow_mut);
         void CheckStmt(uint32_t node);
+        void CheckLoopJmp(uint32_t node, bool is_break);
 
         // scope management
         void PushScope();
@@ -85,8 +88,8 @@ namespace Zenith {
         // control flow management
         void PushTarget(const ControlTarget& target);
         ControlTarget PopTarget();
-        ControlTarget* FindBreak(uint32_t label);
-        ControlTarget* FindContinue(uint32_t label);
+        ControlTarget* FindLabel(uint32_t label);
+        ControlTarget* FindInnermostLoop();
 
         // collect phase
         void CollectSignature();

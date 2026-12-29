@@ -26,6 +26,7 @@ namespace Zenith {
 
         // TypeChecker
         std::span<const CTType> node_types;
+        std::span<const uint32_t> jump_targets;
         const SignatureTable* signatures = nullptr;
         const TypeTable* types = nullptr;
         uint16_t main_proto_id = INVALID_PROTO;

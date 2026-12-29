@@ -104,6 +104,7 @@ namespace Zenith {
             .extra = m_Extra,
             .root = root,
             .node_types = {},
+            .jump_targets = {},
             .lowerings = {}
         };
     }

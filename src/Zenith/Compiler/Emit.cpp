@@ -131,7 +131,7 @@ namespace Zenith {
         m_Context.local_top = m_Context.reg_top = param_slots;
         m_Context.max_regs = std::max(param_slots, ret_slots);
 
-        CompileBlock(decl.body, 0, "", false);
+        CompileBlock(decl.body, 0, false);
         if (m_Func.failed) return;
 
         if (func.ret_type == CTType::Unit())
@@ -307,14 +307,14 @@ namespace Zenith {
             }
             case NodeType::BreakStmt:
             {
-                const size_t idx = FindBreak(n.data.loop_jmp.label);
+                const size_t idx = FindScope(m_Ast.jump_targets[node]);
                 uint32_t jmp_pc = EmitJump(Opcode::Jmp, 0);
                 m_Scopes[idx].break_jmps.push_back(jmp_pc);
                 break;
             }
             case NodeType::ContinueStmt:
             {
-                const size_t idx = FindContinue(n.data.loop_jmp.label);
+                const size_t idx = FindScope(m_Ast.jump_targets[node]);
                 uint32_t jmp_pc = EmitJump(Opcode::Jmp, 0);
                 PatchJump(jmp_pc, m_Scopes[idx].loop_start_pc, node);
                 break;
@@ -337,16 +337,15 @@ namespace Zenith {
         }
     }
 
-    void CodeGen::CompileBlock(uint32_t node, uint8_t dst, std::string_view label, bool push_target)
+    void CodeGen::CompileBlock(uint32_t node, uint8_t dst, bool push_target)
     {
         if (m_Func.failed) return;
 
         PushScope();
         if (push_target) PushControl(ControlScope
         {
-            .label = label,
+            .node = node,
             .dst = dst,
-            .is_loop = false
         });
 
         const uint32_t count = ListCount(node);
@@ -366,7 +365,7 @@ namespace Zenith {
         else CompileExpr(node, dst);
     }
 
-    void CodeGen::CompileIf(uint32_t node, uint8_t dst, std::string_view label)
+    void CodeGen::CompileIf(uint32_t node, uint8_t dst, bool push_target)
     {
         if (m_Func.failed) return;
 
@@ -379,12 +378,11 @@ namespace Zenith {
             jz_else = EmitJump(Opcode::Jz, cond_reg);
         }
 
-        if (!label.empty())
+        if (push_target)
             PushControl(ControlScope
             { 
-                .label = label, 
+                .node = node,
                 .dst = dst, 
-                .is_loop = false
             });
 
         CompileBranch(ie.then_branch, dst);
@@ -403,10 +401,10 @@ namespace Zenith {
         }
         else PatchJump(jz_else, m_Builder.GetCodeSize(), node);
 
-        if (!label.empty()) PopControl(node);
+        if (push_target) PopControl(node);
     }
 
-    void CodeGen::CompileFor(uint32_t node, uint8_t dst, std::string_view label)
+    void CodeGen::CompileFor(uint32_t node, uint8_t dst)
     {
         if (m_Func.failed) return;
 
@@ -415,10 +413,9 @@ namespace Zenith {
 
         PushControl(ControlScope
         {
-            .label = label,
+            .node = node,
             .loop_start_pc = loop_start,
             .dst = dst,
-            .is_loop = true,
         });
 
         if (fe.cond != ERROR_NODE)
@@ -430,7 +427,7 @@ namespace Zenith {
             m_Scopes.back().break_jmps.push_back(jz_exit);
         }
 
-        CompileBlock(fe.body, dst, "", false);
+        CompileBlock(fe.body, dst, false);
         if (m_Func.failed) return;
 
         uint32_t back_pc = EmitJump(Opcode::Jmp, 0);
@@ -470,18 +467,17 @@ namespace Zenith {
             case NodeType::CastExpr:   CompileCast(node, dst); break;
             case NodeType::CallExpr:   CompileCall(node, dst); break;
             
-            case NodeType::BlockExpr:  CompileBlock(node, dst, "", true); break;
+            case NodeType::BlockExpr:  CompileBlock(node, dst, true); break;
             case NodeType::IfExpr:     CompileIf(node, dst); break;
             case NodeType::ForExpr:    CompileFor(node, dst); break;
             case NodeType::LabeledExpr:
             {
-                std::string_view label = GetName(n.data.labeled.label);
                 uint32_t body = n.data.labeled.body;
                 switch (GetNode(body).type)
                 {
-                    case NodeType::BlockExpr: CompileBlock(body, dst, label, true); break;
-                    case NodeType::IfExpr:    CompileIf(body, dst, label); break;
-                    case NodeType::ForExpr:   CompileFor(body, dst, label); break;
+                    case NodeType::BlockExpr: CompileBlock(body, dst, true); break;
+                    case NodeType::IfExpr:    CompileIf(body, dst, true); break;
+                    case NodeType::ForExpr:   CompileFor(body, dst); break;
                     default: ZN_CORE_ASSERT(false, "Invalid labeled target"); break;
                 }
                 break;

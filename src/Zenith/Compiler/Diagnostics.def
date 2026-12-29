@@ -43,7 +43,7 @@ DIAG(ImmutableAssignment,  240, Error, "Cannot assign twice to immutable variabl
 DIAG(InvalidAssignTarget,  241, Error, "Invalid assignment target")
 DIAG(UndeclaredLabel,      242, Error, "Undeclared label '{0}'")
 DIAG(InvalidContinue,      243, Error, "'continue' must target an enclosing loop")
-DIAG(BreakOutsideLoop,     244, Error, "'break' outside of loop or block")
+DIAG(BreakOutsideLoop,     244, Error, "'break' must target an enclosing loop")
 DIAG(BlockMissingBreak,    245, Error, "Block does not break with a value of expected type")
 
 // General 

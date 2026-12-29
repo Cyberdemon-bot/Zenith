@@ -22,6 +22,7 @@ namespace Zenith {
         m_Ast = ast;
 
         m_NodeTypes.assign(m_Ast.nodes.size(), CTType::Unknown());
+        m_JumpTargets.assign(m_Ast.nodes.size(), ERROR_NODE);
         CollectSignature();
 
         m_Table.ForEach([this](const FuncView& func)
@@ -97,6 +98,7 @@ namespace Zenith {
         });
 
         m_Ast.node_types = m_NodeTypes;
+        m_Ast.jump_targets = m_JumpTargets;
         m_Ast.signatures = &m_Table;
         m_Ast.types = &m_Types;
         m_Ast.main_proto_id = m_MainProtoId;
@@ -350,6 +352,7 @@ namespace Zenith {
         PushScope();
         if (push_target) PushTarget({
             .label = label,
+            .node = node,
             .expected = target_type,
             .is_loop = false,
             .has_break = false
@@ -422,14 +425,13 @@ namespace Zenith {
                 });
             }
             else if (expected != CTType::Unit())
-            {
                 AddError(node, { DiagType::TypeMismatch, {}, expected, CTType::Unit() });
-            }
         }
 
         if (!label.empty())
             PushTarget({
                 .label = label,
+                .node = node,
                 .expected = res_type,
                 .is_loop = false, .has_break = false
             });
@@ -542,12 +544,10 @@ namespace Zenith {
         if (has_cond)
             ValidateExpr(fe.cond, CTType::Bool(), DiagType::TypeMismatch);
 
-        CTType target_type = has_cond
-            ? CTType::Unit()
-            : ((expected != CTType::Unknown()) ? expected : m_Solver.Fresh());
         PushTarget({
             .label = label,
-            .expected = target_type,
+            .node = node,
+            .expected = CTType::Unit(),
             .is_loop = true,
             .has_break = false
         });
@@ -555,31 +555,9 @@ namespace Zenith {
         bool entry_reachable = m_CurrentFunc.reachable;
         CheckBlock(fe.body, CTType::Unit(), "", false);
         auto target = PopTarget();
-        bool has_break = target.has_break;
         m_CurrentFunc.reachable = entry_reachable && (has_cond || target.has_reachable_break);
 
-
-        if (!has_cond && !has_break)
-        {
-            if (m_Solver.HasUnresolvedVar(target_type))
-                m_Solver.Emit({
-                    .kind = Constraint::Kind::Eq,
-                    .lhs = target_type,
-                    .rhs = CTType::Unit(),
-                    .diag = {
-                        .node = node,
-                        .token = m_Ast.nodes[node].start_token,
-                        .diag = DiagType::BreakTypeMismatch
-                    }
-                });
-            else if (target_type != CTType::Unit())
-            {
-                AddError(node, { DiagType::BlockMissingBreak });
-                return SetNodeType(node, CTType::Error());
-            }
-        }
-
-        return SetNodeType(node, target_type);
+        return SetNodeType(node, CTType::Unit());
     }
 
     bool TypeChecker::CheckPattern(uint32_t pattern_node, CTType type, bool allow_mut)
@@ -702,6 +680,41 @@ namespace Zenith {
         }
     }
 
+    void TypeChecker::CheckLoopJmp(uint32_t node, bool is_break)
+    {
+        uint32_t label = m_Ast.nodes[node].data.loop_jmp.label;
+        DiagType invalid_diag = is_break ? DiagType::BreakOutsideLoop : DiagType::InvalidContinue;
+        ControlTarget* target = nullptr;
+
+        if (label == ERROR_NODE) target = FindInnermostLoop();
+        else target = FindLabel(label);
+
+        if (!target)
+        {
+            if (label == ERROR_NODE) AddError(node, { invalid_diag });
+            else AddError(label, { DiagType::UndeclaredLabel, GetName(label) });
+            SetNodeType(node, CTType::Error());
+            return;
+        }
+        if (!target->is_loop)
+        {
+            AddError(node, { invalid_diag });
+            SetNodeType(node, CTType::Error());
+            return;
+        }
+
+
+        if (is_break)
+        {
+            target->has_break = true;
+            if (m_CurrentFunc.reachable) target->has_reachable_break = true;
+        }
+
+        m_JumpTargets[node] = target->node;
+        m_CurrentFunc.reachable = false;
+        SetNodeType(node, CTType::Unit());
+    }
+
     void TypeChecker::CheckStmt(uint32_t node)
     {
         if (node == ERROR_NODE || node >= m_Ast.nodes.size()) return;
@@ -798,65 +811,8 @@ namespace Zenith {
                 SetNodeType(node, has_err ? CTType::Error() : CTType::Unit());
                 break;
             }
-            case NodeType::BreakStmt:
-            {
-                uint32_t label = n.data.loop_jmp.label;
-                uint32_t value = 0;
-
-                ControlTarget* target = FindBreak(label);
-                if (!target)
-                {
-                    if (label != ERROR_NODE)
-                        AddError(label, { DiagType::UndeclaredLabel, GetName(label) });
-                    else
-                        AddError(node, { DiagType::BreakOutsideLoop });
-
-                    if (value != ERROR_NODE) ValidateExpr(value, CTType::Unknown());
-                    SetNodeType(node, CTType::Error());
-                    break;
-                }
-
-                bool has_err = false;
-                target->has_break = true;
-                if (m_CurrentFunc.reachable) target->has_reachable_break = true;
-
-                if (value != ERROR_NODE)
-                    has_err = (ValidateExpr(value, target->expected, DiagType::BreakTypeMismatch) == CTType::Error());
-                else if (m_Solver.HasUnresolvedVar(target->expected))
-                {
-                    m_Solver.Emit({
-                        .kind = Constraint::Kind::Eq,
-                        .lhs = target->expected,
-                        .rhs = CTType::Unit(),
-                        .diag = { .node = node, .token = n.start_token, .diag = DiagType::BreakTypeMismatch }
-                    });
-                }
-                else if (target->expected != CTType::Unit() && target->expected != CTType::Error())
-                {
-                    AddError(node, { DiagType::BreakTypeMismatch, {}, target->expected, CTType::Unit() });
-                    has_err = true;
-                }
-                m_CurrentFunc.reachable = false;
-                SetNodeType(node, has_err ? CTType::Error() : CTType::Unit());
-                break;
-            }
-            case NodeType::ContinueStmt:
-            {
-                uint32_t label = n.data.loop_jmp.label;
-                ControlTarget* target = FindContinue(label);
-                if (!target)
-                {
-                    if (label != ERROR_NODE && !FindBreak(label))
-                        AddError(label, { DiagType::UndeclaredLabel, GetName(label) });
-                    else
-                        AddError(node, { DiagType::InvalidContinue });
-                    SetNodeType(node, CTType::Error());
-                    break;
-                }
-                m_CurrentFunc.reachable = false;
-                SetNodeType(node, CTType::Unit());
-                break;
-            }
+            case NodeType::BreakStmt: CheckLoopJmp(node, true); break;
+            case NodeType::ContinueStmt: CheckLoopJmp(node, false); break;
             case NodeType::ExprStmt:
             {
                 CTType expr_type = ValidateExpr(n.data.child, CTType::Unknown());
